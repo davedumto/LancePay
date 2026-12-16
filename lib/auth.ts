@@ -2,7 +2,19 @@ import { PrivyClient, type AuthTokenClaims } from '@privy-io/server-auth'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { hashToken } from '@/lib/crypto'
+import { getServerEnv } from '@/lib/server-env'
 
+let privyClient: PrivyClient | undefined
+
+function getPrivyClient(): PrivyClient {
+  if (privyClient) return privyClient
+  const { privyAppId, privyAppSecret } = getServerEnv()
+  if (!privyAppId || !privyAppSecret) {
+    throw new Error('Privy server configuration is missing')
+  }
+  privyClient = new PrivyClient(privyAppId, privyAppSecret)
+  return privyClient
+}
 /**
  * Minimum age of the stored lastUsedAt before verifyApiKey rewrites it.
  * Writing on every request caused one UPDATE per call on hot keys; a
@@ -49,6 +61,11 @@ const privy = new PrivyClient(
  * @returns The verified claims for an active session, or null if invalid/revoked/unprovisioned
  */
 export async function verifyAuthToken(token: string): Promise<AuthTokenClaims | null> {
+  if (process.env.NODE_ENV === 'production') getServerEnv()
+
+  try {
+    const claims = await getPrivyClient().verifyAuthToken(token)
+    if (!claims.sessionId) return claims
   return verifyAuthTokenInternal(token, { allowUnprovisioned: false })
 }
 

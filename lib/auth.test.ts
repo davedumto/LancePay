@@ -45,6 +45,8 @@ const mockApiKeyRecord = {
 }
 
 beforeEach(() => {
+  process.env.NEXT_PUBLIC_PRIVY_APP_ID = 'test-privy-app'
+  process.env.PRIVY_APP_SECRET = 'test-privy-secret'
   vi.clearAllMocks()
   vi.mocked(hashToken).mockReturnValue(mockHashedKey)
 })
