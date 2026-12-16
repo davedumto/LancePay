@@ -26,6 +26,7 @@ model User {
   backupCodes                       String[]                           @default([])
   twoFactorEnabled                  Boolean                            @default(false)
   twoFactorSecret                   String?
+  lastTotpStep                      Int?
   taxPercentage                     Float                              @default(0)
   teamSeatLimit                     Int                                @default(5)
   timezone                          String?
