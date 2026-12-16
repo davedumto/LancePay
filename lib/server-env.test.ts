@@ -1,6 +1,11 @@
-import { Keypair } from '@stellar/stellar-sdk'
+import { Keypair, Networks } from '@stellar/stellar-sdk'
 import { describe, expect, it, vi } from 'vitest'
-import { validateServerEnv } from './server-env'
+import {
+  DEPRECATED_STELLAR_NETWORK_ENV,
+  STELLAR_NETWORK_ENV,
+  resolveStellarNetwork,
+  validateServerEnv,
+} from './server-env'
 
 function validEnv(): Record<string, string | undefined> {
   return {
@@ -49,13 +54,81 @@ describe('server environment validation', () => {
     expect(warn).toHaveBeenCalledOnce()
   })
 
-  it('rejects invalid and inconsistent network values', () => {
+  it('rejects invalid network values', () => {
     const invalid = validEnv()
     invalid.NEXT_PUBLIC_STELLAR_NETWORK = 'local'
     expect(() => validateServerEnv(invalid, 'production')).toThrow('NEXT_PUBLIC_STELLAR_NETWORK')
+  })
+})
 
-    const inconsistent = validEnv()
-    inconsistent.STELLAR_NETWORK = 'mainnet'
-    expect(() => validateServerEnv(inconsistent, 'production')).toThrow('different networks')
+describe('resolveStellarNetwork', () => {
+  it('uses the canonical variable when only it is set', () => {
+    const warn = vi.fn()
+    expect(resolveStellarNetwork({ [STELLAR_NETWORK_ENV]: 'mainnet' }, warn)).toBe('mainnet')
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('accepts the legacy alias when it is the only value, including "public"', () => {
+    const warn = vi.fn()
+    expect(resolveStellarNetwork({ [DEPRECATED_STELLAR_NETWORK_ENV]: 'public' }, warn)).toBe('mainnet')
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0]![0]).toContain(DEPRECATED_STELLAR_NETWORK_ENV)
+    expect(warn.mock.calls[0]![0]).toContain('deprecated')
+  })
+
+  it('does not warn when both variables agree', () => {
+    const warn = vi.fn()
+    expect(
+      resolveStellarNetwork(
+        { [STELLAR_NETWORK_ENV]: 'testnet', [DEPRECATED_STELLAR_NETWORK_ENV]: 'testnet' },
+        warn,
+      ),
+    ).toBe('testnet')
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('warns and prefers the canonical variable when both are set and disagree', () => {
+    const warn = vi.fn()
+    expect(
+      resolveStellarNetwork(
+        { [STELLAR_NETWORK_ENV]: 'testnet', [DEPRECATED_STELLAR_NETWORK_ENV]: 'mainnet' },
+        warn,
+      ),
+    ).toBe('testnet')
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0]![0]).toContain('different network')
+    expect(warn.mock.calls[0]![0]).toContain(STELLAR_NETWORK_ENV)
+  })
+
+  it('returns undefined when neither variable is set', () => {
+    const warn = vi.fn()
+    expect(resolveStellarNetwork({}, warn)).toBeUndefined()
+    expect(warn).not.toHaveBeenCalled()
+  })
+})
+
+describe('resolved network config', () => {
+  it('exposes a single passphrase and Horizon URL for both consumers', () => {
+    const env = validEnv()
+    env[STELLAR_NETWORK_ENV] = 'mainnet'
+    env[DEPRECATED_STELLAR_NETWORK_ENV] = 'public'
+    env.NEXT_PUBLIC_STELLAR_HORIZON_URL = 'https://horizon.stellar.org'
+    env.NEXT_PUBLIC_USDC_ISSUER = Keypair.random().publicKey()
+
+    const config = validateServerEnv(env, 'production', vi.fn())
+    expect(config.networkPassphrase).toBe(Networks.PUBLIC)
+    expect(config.horizonUrl).toBe('https://horizon.stellar.org')
+  })
+
+  it('resolves the passphrase from the legacy alias alone', () => {
+    const env = validEnv()
+    delete env[STELLAR_NETWORK_ENV]
+    env[DEPRECATED_STELLAR_NETWORK_ENV] = 'testnet'
+
+    const warn = vi.fn()
+    const config = validateServerEnv(env, 'production', warn)
+    expect(config.stellarNetwork).toBe('testnet')
+    expect(config.networkPassphrase).toBe(Networks.TESTNET)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('deprecated'))
   })
 })

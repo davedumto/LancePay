@@ -15,8 +15,9 @@
  */
 
 import { createHash } from 'crypto'
-import { Keypair, Networks, Transaction } from '@stellar/stellar-sdk'
+import { Keypair, Transaction } from '@stellar/stellar-sdk'
 import type { AnchorConfig } from './anchors'
+import { getServerEnv } from './server-env'
 import { FUNDING_SECRET_ENV, resolveFundingSecret } from './stellar-funding'
 
 /** Refresh cached tokens this long before their `exp` claim. */
@@ -63,9 +64,7 @@ function decodeJwtExpiryMs(token: string): number | null {
 
 function networkPassphrase(responsePassphrase?: string): string {
   if (responsePassphrase) return responsePassphrase
-  return process.env.NEXT_PUBLIC_STELLAR_NETWORK === 'mainnet'
-    ? Networks.PUBLIC
-    : Networks.TESTNET
+  return getServerEnv().networkPassphrase
 }
 
 /**

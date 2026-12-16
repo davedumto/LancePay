@@ -1,5 +1,4 @@
 import {
-  Networks,
   Asset,
   Keypair,
   TransactionBuilder,
@@ -18,8 +17,7 @@ import { getServerEnv } from "./server-env";
  */
 const stellarEnv = getServerEnv();
 
-export const STELLAR_NETWORK: string =
-  stellarEnv.stellarNetwork === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET;
+export const STELLAR_NETWORK: string = stellarEnv.networkPassphrase;
 
 export const HORIZON_URL: string = stellarEnv.horizonUrl;
 
@@ -977,21 +975,6 @@ export async function fetchFullTransactionHistory(
 ): Promise<StellarTransaction[]> {
   const records: StellarTransaction[] = [];
   try {
-    const allRecords: any[] = [];
-    let response = await withHorizonReadRetry(() =>
-      server
-        .payments()
-        .forAccount(publicKey)
-        .order("desc")
-        .limit(100)
-        .call(),
-    );
-
-    while (response.records.length > 0) {
-      // Check if we've reached a record older than startDate
-      if (startDate) {
-        const oldestRecordDate = new Date(
-          response.records[response.records.length - 1].created_at,
     for await (const record of streamFullTransactionHistory(
       publicKey,
       startDate,
@@ -1003,11 +986,6 @@ export async function fetchFullTransactionHistory(
         );
         break;
       }
-
-      allRecords.push(...response.records);
-
-      // Get next page
-      response = await withHorizonReadRetry(() => response.next());
       records.push(record);
     }
   } catch (error) {

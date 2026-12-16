@@ -31,6 +31,7 @@ vi.mock('./horizon-client', () => ({ getHorizonServer: () => mocks.server }))
 vi.mock('./server-env', () => ({
   getServerEnv: () => ({
     stellarNetwork: 'testnet',
+    networkPassphrase: 'Test SDF Network ; September 2015',
     horizonUrl: 'https://horizon-testnet.stellar.org',
     usdcCode: 'USDC',
     usdcIssuer: 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5',
