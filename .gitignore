@@ -135,6 +135,9 @@ service-account.json
 # ═══════════════════════════════════════════════════════════════
 generated/
 .generated/
+lint_out.txt
+*.out.txt
+lint_out*.txt
 
 # ═══════════════════════════════════════════════════════════════
 # RUST / CARGO
@@ -142,6 +145,7 @@ generated/
 target/
 Cargo.lock
 **/*.rs.bk
+test_snapshots/
 
 # ═══════════════════════════════════════════════════════════════
 # MISC
