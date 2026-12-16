@@ -1,4 +1,10 @@
+import { Networks } from '@stellar/stellar-sdk'
 import { z } from 'zod'
+
+/** Canonical Stellar network variable. */
+export const STELLAR_NETWORK_ENV = 'NEXT_PUBLIC_STELLAR_NETWORK'
+/** Deprecated alias for STELLAR_NETWORK_ENV, still accepted for compatibility. */
+export const DEPRECATED_STELLAR_NETWORK_ENV = 'STELLAR_NETWORK'
 
 const serverEnvSchema = z.object({
   NEXT_PUBLIC_STELLAR_NETWORK: z.enum(['testnet', 'mainnet']).optional(),
@@ -18,6 +24,7 @@ const serverEnvSchema = z.object({
 
 export type ServerEnv = {
   stellarNetwork: 'testnet' | 'mainnet'
+  networkPassphrase: string
   horizonUrl: string
   fundingSecret?: string
   usdcCode: string
@@ -33,6 +40,47 @@ export type ServerEnv = {
 const DEFAULT_HORIZON_URL = 'https://horizon-testnet.stellar.org'
 const DEFAULT_USDC_ISSUER = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'
 
+function normalizeStellarNetwork(
+  value: string | undefined,
+): 'testnet' | 'mainnet' | undefined {
+  if (value === 'mainnet' || value === 'public') return 'mainnet'
+  if (value === 'testnet') return 'testnet'
+  return undefined
+}
+
+/**
+ * Resolve the Stellar network from a single place.
+ *
+ * NEXT_PUBLIC_STELLAR_NETWORK is canonical; STELLAR_NETWORK is a deprecated
+ * alias kept for existing deployments ('public' is accepted as mainnet).
+ * The canonical value wins when both are set; a disagreement is surfaced via
+ * `warn` so a split-network deploy cannot silently sign on one network while
+ * funding on another.
+ */
+export function resolveStellarNetwork(
+  env: Record<string, string | undefined>,
+  warn: (message: string) => void = console.warn,
+): 'testnet' | 'mainnet' | undefined {
+  const canonicalRaw = env[STELLAR_NETWORK_ENV]?.trim()
+  const aliasRaw = env[DEPRECATED_STELLAR_NETWORK_ENV]?.trim()
+  const canonical = normalizeStellarNetwork(canonicalRaw)
+  const alias = normalizeStellarNetwork(aliasRaw)
+
+  if (aliasRaw && !canonicalRaw) {
+    warn(
+      `${DEPRECATED_STELLAR_NETWORK_ENV} is deprecated; use ${STELLAR_NETWORK_ENV} instead.`,
+    )
+  }
+  if (canonical && alias && canonical !== alias) {
+    warn(
+      `${DEPRECATED_STELLAR_NETWORK_ENV}="${aliasRaw}" selects a different network ` +
+        `than ${STELLAR_NETWORK_ENV}="${canonicalRaw}"; using ${STELLAR_NETWORK_ENV}.`,
+    )
+  }
+
+  return canonical ?? alias
+}
+
 export function validateServerEnv(
   env: Record<string, string | undefined>,
   mode: string,
@@ -43,26 +91,17 @@ export function validateServerEnv(
     ? []
     : parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`)
 
-  const rawNetwork = env.NEXT_PUBLIC_STELLAR_NETWORK ?? env.STELLAR_NETWORK
-  const network = rawNetwork === 'mainnet' || rawNetwork === 'public' ? 'mainnet' : 'testnet'
+  const resolvedNetwork = resolveStellarNetwork(env, warn)
+  const network = resolvedNetwork ?? 'testnet'
   const fundingSecret = env.STELLAR_FUNDING_WALLET_SECRET || env.STELLAR_FUNDING_SECRET
   const missingGroups: string[] = []
 
-  if (!rawNetwork || !fundingSecret) missingGroups.push('Stellar')
+  if (!resolvedNetwork || !fundingSecret) missingGroups.push('Stellar')
   if (!env.NEXT_PUBLIC_PRIVY_APP_ID || !env.PRIVY_APP_SECRET) missingGroups.push('Privy')
   if (!env.OFFRAMP_API_KEY || !env.OFFRAMP_API_SECRET || !env.OFFRAMP_API_URL) {
     missingGroups.push('off-ramp')
   }
 
-  const publicNetwork = env.NEXT_PUBLIC_STELLAR_NETWORK
-  const serverNetwork = env.STELLAR_NETWORK
-  if (
-    publicNetwork &&
-    serverNetwork &&
-    (publicNetwork === 'mainnet') !== (serverNetwork === 'mainnet' || serverNetwork === 'public')
-  ) {
-    issues.push('NEXT_PUBLIC_STELLAR_NETWORK and STELLAR_NETWORK select different networks')
-  }
   if (network === 'mainnet' && !env.NEXT_PUBLIC_USDC_ISSUER) {
     issues.push('NEXT_PUBLIC_USDC_ISSUER must be configured for mainnet')
   }
@@ -93,6 +132,8 @@ export function validateServerEnv(
 
   return {
     stellarNetwork: network,
+    networkPassphrase:
+      network === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET,
     horizonUrl:
       horizonUrl ||
       (network === 'mainnet' ? 'https://horizon.stellar.org' : DEFAULT_HORIZON_URL),

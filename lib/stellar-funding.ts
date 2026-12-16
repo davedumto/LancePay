@@ -3,7 +3,6 @@ import {
   BASE_FEE,
   Horizon,
   Keypair,
-  Networks,
   Operation,
   StrKey,
   TransactionBuilder,
@@ -131,7 +130,6 @@ const RETRY_POLICY = {
  */
 function getConfig(): StellarRuntimeConfig {
   const env = getServerEnv()
-  const isMainnet = env.stellarNetwork === 'mainnet'
   const fundingSecret = env.fundingSecret
   if (!fundingSecret) {
     throw new StellarFundingError(
@@ -149,7 +147,7 @@ function getConfig(): StellarRuntimeConfig {
 
   return {
     horizonUrl: env.horizonUrl,
-    networkPassphrase: isMainnet ? Networks.PUBLIC : Networks.TESTNET,
+    networkPassphrase: env.networkPassphrase,
     fundingSecret,
     startingBalanceXlm: '2.0',
     lowBalanceThresholdXlm: '100.0',
