@@ -1,11 +1,19 @@
 import { PrivyClient, type AuthTokenClaims } from '@privy-io/server-auth'
 import { prisma } from '@/lib/db'
 import { hashToken } from '@/lib/crypto'
+import { getServerEnv } from '@/lib/server-env'
 
-const privy = new PrivyClient(
-  process.env.NEXT_PUBLIC_PRIVY_APP_ID!,
-  process.env.PRIVY_APP_SECRET!
-)
+let privyClient: PrivyClient | undefined
+
+function getPrivyClient(): PrivyClient {
+  if (privyClient) return privyClient
+  const { privyAppId, privyAppSecret } = getServerEnv()
+  if (!privyAppId || !privyAppSecret) {
+    throw new Error('Privy server configuration is missing')
+  }
+  privyClient = new PrivyClient(privyAppId, privyAppSecret)
+  return privyClient
+}
 
 /**
  * Verify a Privy auth token and enforce session revocation.
@@ -18,8 +26,10 @@ const privy = new PrivyClient(
  * @returns The verified claims for an active session, or null if invalid/revoked
  */
 export async function verifyAuthToken(token: string): Promise<AuthTokenClaims | null> {
+  if (process.env.NODE_ENV === 'production') getServerEnv()
+
   try {
-    const claims = await privy.verifyAuthToken(token)
+    const claims = await getPrivyClient().verifyAuthToken(token)
     if (!claims.sessionId) return claims
 
     const user = await prisma.user.findUnique({
