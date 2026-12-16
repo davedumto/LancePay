@@ -14,7 +14,8 @@
 6. [Scalability Strategy](#6-scalability-strategy)
 7. [Monitoring & Observability](#7-monitoring--observability)
 8. [Disaster Recovery](#8-disaster-recovery)
-9. [Cost Optimization](#9-cost-optimization)
+9. [Inbound Webhooks](WEBHOOKS_INBOUND.md) (signatures, secrets and replay windows)
+10. [Cost Optimization](#9-cost-optimization)
 
 ---
 
@@ -144,7 +145,10 @@ NEXT_PUBLIC_APP_ENV=production  # development | staging | production
 # ═══════════════════════════════════════════════════════════════
 # DATABASE (Neon)
 # ═══════════════════════════════════════════════════════════════
-DATABASE_URL="postgresql://user:pass@ep-xxx.us-east-1.aws.neon.tech/lancepay?sslmode=require"
+# Pooled (PgBouncer) endpoint: runtime queries
+DATABASE_URL="postgresql://user:pass@ep-xxx-pooler.us-east-1.aws.neon.tech/lancepay?sslmode=require"
+# Direct endpoint: Prisma Migrate (prisma/schema.prisma `directUrl`)
+DIRECT_URL="postgresql://user:pass@ep-xxx.us-east-1.aws.neon.tech/lancepay?sslmode=require"
 
 # ═══════════════════════════════════════════════════════════════
 # PRIVY (Google Auth + Embedded Wallets)
@@ -235,19 +239,54 @@ npx prisma init
 npx prisma migrate dev --name init
 ```
 
+#### Connection strings: `DATABASE_URL` and `DIRECT_URL`
+
+Neon exposes two endpoints per branch. Copy both from the Neon console (Connect → toggle *Connection pooling*):
+
+| Variable | Endpoint | Used for |
+|----------|----------|----------|
+| `DATABASE_URL` | **Pooled** – host contains `-pooler` (PgBouncer, transaction mode) | Runtime queries from the app (`lib/db.ts`) |
+| `DIRECT_URL` | **Direct** – no `-pooler` | `prisma migrate`, `db push`, introspection |
+
+`prisma/schema.prisma` wires them as `url = env("DATABASE_URL")` and `directUrl = env("DIRECT_URL")`. Prisma Migrate needs session-level features that PgBouncer's transaction mode does not provide, so migrations must use `DIRECT_URL`. Set both in Vercel for every environment, and in CI wherever `prisma migrate deploy` runs.
+
+#### Serverless pool settings (`lib/db.ts`, `lib/db-url.ts`)
+
+Each Vercel function instance has its own Prisma pool. Prisma's default pool size (`num_cpus * 2 + 1`) multiplied by many concurrent instances can exhaust Neon's direct connection limit during a traffic burst. `lib/db.ts` therefore tunes `DATABASE_URL` at startup:
+
+| Parameter | Default | Override | Why |
+|-----------|---------|----------|-----|
+| `connection_limit` | `1` | `DB_CONNECTION_LIMIT` | One connection per instance; PgBouncer multiplexes them |
+| `pool_timeout` | `10` s | `DB_POOL_TIMEOUT` | Fail fast instead of queueing behind a saturated pool |
+| `connect_timeout` | `15` s | `DB_CONNECT_TIMEOUT` | Covers Neon compute cold starts after autosuspend |
+| `pgbouncer` | `true` (pooled hosts only) | – | Disables prepared statements, which PgBouncer transaction mode does not support |
+
+A parameter already present in `DATABASE_URL` is never overridden. A missing or unparseable URL is passed through untouched, so the error surfaces from Prisma at connect time rather than breaking `next build`.
+
+#### Decision: Prisma Neon driver adapter (`@prisma/adapter-neon`)
+
+We evaluated the Neon driver adapter (which sends queries over Neon's WebSocket/HTTP serverless driver) and **decided not to adopt it for now**:
+
+- Our API routes run on the Vercel **Node.js runtime**, where TCP connections through the Neon pooler work and are the best-supported path. The adapter's main benefit is edge/WebSocket-only runtimes, which we do not use.
+- The pooled endpoint plus `connection_limit=1` already removes the connection-exhaustion risk this change targets.
+- The adapter adds a dependency (`@prisma/adapter-neon`, plus `ws` on Node) and moves query execution off Prisma's native engine, a behaviour change that needs its own load and regression testing.
+- `@neondatabase/serverless` remains installed but is not used by Prisma.
+
+Revisit if we move routes to the Edge runtime or see latency from TCP connection setup. Adopting it would be: add `@prisma/adapter-neon`, build `new PrismaNeon({ connectionString })` in `lib/db.ts` and pass it as `adapter`, and keep `directUrl` for migrations.
+
 ```typescript
 // lib/db.ts
 import { PrismaClient } from '@prisma/client'
-import { neonConfig } from '@neondatabase/serverless'
-
-// Enable connection pooling for serverless
-neonConfig.fetchConnectionCache = true
+import { buildDatabaseUrl } from './db-url'
 
 const globalForPrisma = global as unknown as { prisma: PrismaClient }
+
+const datasourceUrl = buildDatabaseUrl(process.env.DATABASE_URL)
 
 export const prisma =
   globalForPrisma.prisma ||
   new PrismaClient({
+    ...(datasourceUrl ? { datasourceUrl } : {}),
     log: process.env.NODE_ENV === 'development' ? ['query'] : [],
   })
 
@@ -323,6 +362,26 @@ export function AuthButton() {
 }
 ```
 
+### Client IP resolution and trusted proxies
+
+`lib/client-ip.ts` is the single resolver used by both the rate limiter
+(`lib/rate-limit.ts`) and audit metadata (`lib/audit.ts`). Resolution order:
+
+1. `x-real-ip` — set by the hosting platform edge; not client-spoofable on
+   Vercel.
+2. `cf-connecting-ip` — set by Cloudflare; trusted only when the request
+   actually arrives through Cloudflare.
+3. `x-vercel-forwarded-for`, then `x-forwarded-for` — only the hop at index
+   `hops.length - TRUSTED_PROXY_HOPS` is trusted, because every proxy in front
+   of the app appends the address it observed. The left-most entries are
+   client-controlled and must never be used directly.
+
+**Deployment assumption:** set `TRUSTED_PROXY_HOPS` to the number of trusted
+reverse proxies in front of the Next.js server (e.g. `1` for a single
+load balancer, `2` for Cloudflare + load balancer). If your platform injects a
+dedicated client-IP header (Cloudflare, Vercel), steps 1–2 already cover it and
+`TRUSTED_PROXY_HOPS` only matters for generic `x-forwarded-for` setups.
+
 ### Upstash Redis Usage
 
 ```typescript
@@ -348,6 +407,12 @@ export async function rateLimit(ip: string, limit = 10, window = 60) {
 ---
 
 ## 4. Security Best Practices
+
+### Security Headers & Middleware Split
+
+The production edge middleware enforces a strict separation between API endpoints and HTML pages:
+- **API Routes (`/api/*`)**: Protected by rate limiting and core headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`). HTML CSP and nonces are excluded to minimize compute overhead and header payload size.
+- **Page Routes**: Deliver dynamic per-request cryptographic nonces with full CSP allowing Privy authentication (`auth.privy.io`, `*.privy.io`), MoonPay on-ramp frames, and the configured Stellar Horizon endpoint (`NEXT_PUBLIC_STELLAR_HORIZON_URL`), alongside CSP violation reporting via `/api/csp-report`. Deprecated `X-XSS-Protection` is omitted in favor of modern standard CSP and Permissions-Policy.
 
 ### Authentication with Privy
 
@@ -404,6 +469,8 @@ export const config = {
 
 ### Webhook Security
 
+For the signatures, secret variables, replay windows and idempotency keys actually implemented by each inbound handler, see [WEBHOOKS_INBOUND.md](WEBHOOKS_INBOUND.md). The example below is illustrative only.
+
 ```typescript
 // app/api/webhooks/privy/route.ts
 import { headers } from 'next/headers'
@@ -452,6 +519,37 @@ export async function POST(request: Request) {
 | **Secrets** | Vercel encrypted env vars |
 | **HTTPS** | Enforced by Vercel |
 | **Webhook Auth** | HMAC signature verification |
+
+### Encryption at Rest (`lib/crypto.ts`)
+
+Secrets such as TOTP seeds (`User.twoFactorSecret`) and collective wallet
+keys (`encryptedSecretKey`) are encrypted with AES-256. Key material is
+`sha256(ENCRYPTION_KEY)`; set `ENCRYPTION_KEY` to at least 32 bytes of
+random entropy (e.g. `openssl rand -base64 32`). The app refuses to start
+encrypting in production without it — a development-only fallback exists
+for local/test environments and logs a warning.
+
+**Envelope formats**
+
+- `v2:` (current) — `v2:<nonce_hex>:<ciphertext_hex>:<auth_tag_hex>` using
+  AES-256-GCM with a random 12-byte nonce and 16-byte auth tag.
+- legacy (read-only) — `<iv_hex>:<ciphertext_hex>` using AES-256-CBC with a
+  16-byte IV and no MAC. `decrypt` still reads these rows; the next `encrypt`
+  call rewrites them in the v2 envelope.
+
+`decrypt` throws `DecryptionError` for malformed input, unknown version
+prefixes, wrong keys, or failed authentication instead of returning the
+input unchanged.
+
+**Key rotation procedure**
+
+1. Generate a new key: `openssl rand -base64 32`.
+2. Write a one-off script that decrypts each stored secret with the old key
+   and re-encrypts it with the new key (or temporarily support both keys in
+   `resolveSecretKey`/`getKey` during the migration window).
+3. Deploy the new `ENCRYPTION_KEY`; rows migrate to the v2 envelope
+   automatically on their next write.
+4. Remove the old key once all rows are re-encrypted.
 
 ---
 

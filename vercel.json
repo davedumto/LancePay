@@ -11,6 +11,8 @@
         {
             "path": "/api/cron/recompute-trust-scores",
             "schedule": "15 * * * *"
+            "path": "/api/cron/execute-account-deletions",
+            "schedule": "0 3 * * *"
         }
     ]
 }
