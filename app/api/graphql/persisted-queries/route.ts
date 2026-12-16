@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
 import { verifyAuthToken } from '@/lib/auth'
+import { invalidatePersistedQuery } from '@/lib/persisted-queries'
 import {
   computePersistedQueryHash,
   normalizePersistedQuery,
@@ -219,6 +220,8 @@ export async function POST(request: NextRequest) {
       },
     })
 
+    // Keep the read-through cache coherent with direct Prisma writes.
+    invalidatePersistedQuery(appId, computedHash)
     // Populate the in-process lookup store (hash already verified above).
     // Best-effort for the same reason as the existing-row path.
     try {
