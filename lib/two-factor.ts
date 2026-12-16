@@ -1,6 +1,7 @@
 import speakeasy from 'speakeasy'
 import { prisma } from '@/lib/db'
 import { decrypt } from '@/lib/crypto'
+import { decrypt, DecryptionError } from '@/lib/crypto'
 
 /** TOTP period in seconds; must match the period speakeasy assumes (default 30). */
 const TOTP_PERIOD_SECONDS = 30
@@ -47,8 +48,16 @@ export async function verifyTwoFactorForRequest(
     return { ok: false, status: 401, error: '2FA is misconfigured; contact support' }
   }
 
-  const secret = decrypt(user.twoFactorSecret)
-  const delta = speakeasy.totp.verifyDelta({
+  let secret: string
+  try {
+    secret = decrypt(user.twoFactorSecret)
+  } catch (error) {
+    if (error instanceof DecryptionError) {
+      return { ok: false, status: 401, error: '2FA is misconfigured; contact support' }
+    }
+    throw error
+  }
+  const verified = speakeasy.totp.verify({
     secret,
     encoding: 'base32',
     token: code,

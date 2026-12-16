@@ -58,7 +58,7 @@ export async function PUT(request: NextRequest) {
       if (!code) {
         return NextResponse.json({ error: '2FA code required' }, { status: 401 })
       }
-      const twoFactor = await verifyTwoFactorForRequest(user, code)
+      const twoFactor = verifyTwoFactorForRequest(user, code)
       if (!twoFactor.ok) {
         return NextResponse.json({ error: twoFactor.error }, { status: twoFactor.status })
       }
