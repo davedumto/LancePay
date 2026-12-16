@@ -65,6 +65,7 @@ For contributors and developers:
 
 - **[CONTRIBUTING.md](./CONTRIBUTING.md)** — How to contribute to this project
 - **[Code Style Guide](./docs/CODE_STYLE.md)** — Code standards and best practices
+- **[Module Architecture](./docs/MODULES.md)** — Architecture guide covering app routes, components, hooks, and lib domain services
 
 ---
 
@@ -120,6 +121,7 @@ Runs daily at 2:00 AM UTC (`0 2 * * *`). It automatically cancels unpaid invoice
 - **Status:** Pending
 - **Due Date:** More than 90 days ago
 - **Exclusions:** Invoices with active escrow, active disputes, or `doNotAutoCancel: true` are never auto-cancelled.
+- **Transactional Guarantee:** Status updates (`cancelled`), lien releases, and audit log generation (`invoice.auto_cancelled`) are wrapped in an atomic database transaction (`prisma.$transaction`). If audit trail creation fails, the transaction rolls back so that the invoice remains `pending` without partial state corruption. Email notifications are dispatched fire-and-forget after commit.
 
 Invoices are processed in keyset-paginated batches (`CANCEL_CRON_BATCH_SIZE`,
 default 200) under a time budget (`CANCEL_CRON_TIME_BUDGET_MS`, default 50s,
