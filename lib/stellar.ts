@@ -1,5 +1,4 @@
 import {
-  Horizon,
   Networks,
   Asset,
   Keypair,
@@ -9,30 +8,28 @@ import {
   Transaction,
   Memo,
   AuthFlag as StellarAuthFlag,
-  BASE_FEE,
 } from "@stellar/stellar-sdk";
+import { getDynamicFee } from "./fee-estimation";
+import { getHorizonServer, withHorizonReadRetry } from "./horizon-client";
+import { getServerEnv } from "./server-env";
 
 /**
  * Stellar Network Configuration
  */
+const stellarEnv = getServerEnv();
+
 export const STELLAR_NETWORK: string =
-  process.env.NEXT_PUBLIC_STELLAR_NETWORK === "mainnet"
-    ? Networks.PUBLIC
-    : Networks.TESTNET;
+  stellarEnv.stellarNetwork === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET;
 
-export const HORIZON_URL: string =
-  process.env.NEXT_PUBLIC_STELLAR_HORIZON_URL ||
-  "https://horizon-testnet.stellar.org";
+export const HORIZON_URL: string = stellarEnv.horizonUrl;
 
-export const server = new Horizon.Server(HORIZON_URL);
+export const server = getHorizonServer(HORIZON_URL);
 
 /**
  * USDC Asset
  * Fallback to testnet USDC issuer if not configured
  */
-const USDC_ISSUER =
-  process.env.NEXT_PUBLIC_USDC_ISSUER ||
-  "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"; // Testnet USDC issuer
+const USDC_ISSUER = stellarEnv.usdcIssuer;
 
 /**
  * Type definition for account balances
@@ -124,9 +121,22 @@ interface StellarErrorResponse {
  * USDC Asset
  */
 export const USDC_ASSET = new Asset(
-  process.env.NEXT_PUBLIC_USDC_CODE || "USDC",
+  stellarEnv.usdcCode,
   USDC_ISSUER,
 );
+
+async function transactionFee(
+  feeOverride: string | undefined,
+  operation: string,
+): Promise<string> {
+  const fee = feeOverride ?? (await getDynamicFee());
+  console.info('Stellar transaction fee selected', {
+    operation,
+    fee,
+    source: feeOverride === undefined ? 'dynamic' : 'caller_override',
+  });
+  return fee;
+}
 
 export interface AssetBalance {
   asset_type:
@@ -372,7 +382,8 @@ export async function sendUSDCPayment(
   toPublicKey: string,
   amount: string,
   memo?: string,
-): Promise<StellarPaymentResult> {
+  feeOverride?: string,
+): Promise<string> {
   if (!isValidStellarAddress(toPublicKey)) {
     throw new StellarOperationError("invalid_address", "Invalid recipient Stellar address.");
   }
@@ -380,9 +391,10 @@ export async function sendUSDCPayment(
   try {
     const senderKeypair = Keypair.fromSecret(fromSecretKey);
     const account = await server.loadAccount(fromPublicKey);
+    const fee = await transactionFee(feeOverride, 'usdc_payment');
 
     const builder = new TransactionBuilder(account, {
-      fee: (await server.fetchBaseFee()).toString(),
+      fee,
       networkPassphrase: STELLAR_NETWORK,
     })
       .addOperation(
@@ -469,9 +481,10 @@ export async function debitDelegatedUSDC(
   try {
     const delegateKeypair = Keypair.fromSecret(delegateSecretKey);
     const account = await server.loadAccount(fromPublicKey);
+    const fee = await transactionFee(feeOverride, 'delegated_usdc_debit');
 
     const builder = new TransactionBuilder(account, {
-      fee: (await server.fetchBaseFee()).toString(),
+      fee,
       networkPassphrase: STELLAR_NETWORK,
     })
       .addOperation(
@@ -543,6 +556,7 @@ export async function prepareBadgeTrustlineXdr(
   issuerPublicKey: string,
   badgeAssetCode: string,
   memo?: string,
+  feeOverride?: string,
 ): Promise<string> {
   const badgeAsset = new Asset(badgeAssetCode, issuerPublicKey);
   const baseFee = (await server.fetchBaseFee()).toString();
@@ -550,10 +564,12 @@ export async function prepareBadgeTrustlineXdr(
   if (sanitizedMemo.truncated) {
     console.warn("Stellar memo truncated to 28 UTF-8 bytes", { recipientPublicKey });
   }
+  const fee = await transactionFee(feeOverride, 'badge_trustline');
+  const safeMemo = sanitizeStellarTextMemo(memo);
 
   const recipientAccount = await server.loadAccount(recipientPublicKey);
   const txBuilder = new TransactionBuilder(recipientAccount, {
-    fee: baseFee,
+    fee,
     networkPassphrase: STELLAR_NETWORK,
   })
     .addOperation(
@@ -596,6 +612,7 @@ export async function issueSoulboundBadge(
   recipientPublicKey: string,
   badgeAssetCode: string,
   memo?: string,
+  feeOverride?: string,
 ): Promise<string> {
   if (!isValidStellarAddress(recipientPublicKey)) {
     throw new StellarOperationError("invalid_address", "Invalid recipient Stellar address.");
@@ -610,6 +627,7 @@ export async function issueSoulboundBadge(
     if (sanitizedMemo.truncated) {
       console.warn("Stellar memo truncated to 28 UTF-8 bytes", { recipientPublicKey });
     }
+    const safeMemo = sanitizeStellarTextMemo(memo);
 
     // Step 1 (trustline creation) is performed client-side: the caller must use
     // prepareBadgeTrustlineXdr(), have the recipient sign the returned XDR via
@@ -620,8 +638,9 @@ export async function issueSoulboundBadge(
     // This is the soulbound gate: without issuer authorization no third party
     // can receive this asset, enforcing non-transferability at the protocol level.
     const issuerAccountForAuth = await server.loadAccount(issuerPublicKey);
+    const authFee = await transactionFee(feeOverride, 'badge_authorization');
     const authTx = new TransactionBuilder(issuerAccountForAuth, {
-      fee: baseFee,
+      fee: authFee,
       networkPassphrase: STELLAR_NETWORK,
     })
       .addOperation(
@@ -642,8 +661,9 @@ export async function issueSoulboundBadge(
 
     // Step 3: Issuer sends 1 unit of the badge asset to the recipient.
     const issuerAccountForPayment = await server.loadAccount(issuerPublicKey);
+    const paymentFee = await transactionFee(feeOverride, 'badge_payment');
     const paymentTxBuilder = new TransactionBuilder(issuerAccountForPayment, {
-      fee: baseFee,
+      fee: paymentFee,
       networkPassphrase: STELLAR_NETWORK,
     })
       .addOperation(
@@ -763,13 +783,15 @@ export async function getWalletBadges(
  */
 export async function configureBadgeIssuer(
   issuerSecretKey: string,
+  feeOverride?: string,
 ): Promise<string> {
   try {
     const issuerKeypair = Keypair.fromSecret(issuerSecretKey);
     const issuerAccount = await server.loadAccount(issuerKeypair.publicKey());
+    const fee = await transactionFee(feeOverride, 'configure_badge_issuer');
 
     const transaction = new TransactionBuilder(issuerAccount, {
-      fee: (await server.fetchBaseFee()).toString(),
+      fee,
       networkPassphrase: STELLAR_NETWORK,
     })
       .addOperation(
@@ -835,14 +857,16 @@ export async function addTrustline(
   secretKey: string,
   assetCode: string,
   assetIssuer: string,
+  feeOverride?: string,
 ): Promise<string> {
   try {
     const keypair = Keypair.fromSecret(secretKey);
     const account = await server.loadAccount(keypair.publicKey());
     const asset = new Asset(assetCode, assetIssuer);
+    const fee = await transactionFee(feeOverride, 'add_trustline');
 
     const transaction = new TransactionBuilder(account, {
-      fee: (await server.fetchBaseFee()).toString(),
+      fee,
       networkPassphrase: STELLAR_NETWORK,
     })
       .addOperation(
@@ -878,15 +902,17 @@ export async function removeTrustline(
   secretKey: string,
   assetCode: string,
   assetIssuer: string,
+  feeOverride?: string,
 ): Promise<string> {
   try {
     const keypair = Keypair.fromSecret(secretKey);
     const account = await server.loadAccount(keypair.publicKey());
     const asset = new Asset(assetCode, assetIssuer);
+    const fee = await transactionFee(feeOverride, 'remove_trustline');
 
     // To remove a trustline, you set the limit to 0
     const transaction = new TransactionBuilder(account, {
-      fee: (await server.fetchBaseFee()).toString(),
+      fee,
       networkPassphrase: STELLAR_NETWORK,
     })
       .addOperation(
@@ -951,6 +977,21 @@ export async function fetchFullTransactionHistory(
 ): Promise<StellarTransaction[]> {
   const records: StellarTransaction[] = [];
   try {
+    const allRecords: any[] = [];
+    let response = await withHorizonReadRetry(() =>
+      server
+        .payments()
+        .forAccount(publicKey)
+        .order("desc")
+        .limit(100)
+        .call(),
+    );
+
+    while (response.records.length > 0) {
+      // Check if we've reached a record older than startDate
+      if (startDate) {
+        const oldestRecordDate = new Date(
+          response.records[response.records.length - 1].created_at,
     for await (const record of streamFullTransactionHistory(
       publicKey,
       startDate,
@@ -962,6 +1003,11 @@ export async function fetchFullTransactionHistory(
         );
         break;
       }
+
+      allRecords.push(...response.records);
+
+      // Get next page
+      response = await withHorizonReadRetry(() => response.next());
       records.push(record);
     }
   } catch (error) {
@@ -983,12 +1029,14 @@ export async function* streamFullTransactionHistory(
   endDate?: Date,
 ): AsyncGenerator<StellarTransaction> {
   try {
-    let response = await server
-      .payments()
-      .forAccount(publicKey)
-      .order("desc")
-      .limit(100)
-      .call();
+    let response = await withHorizonReadRetry(() =>
+      server
+        .payments()
+        .forAccount(publicKey)
+        .order("desc")
+        .limit(100)
+        .call(),
+    );
 
     while (response.records.length > 0) {
       for (const r of response.records as any[]) {
@@ -1013,7 +1061,7 @@ export async function* streamFullTransactionHistory(
         } as StellarTransaction;
       }
 
-      response = await response.next();
+      response = await withHorizonReadRetry(() => response.next());
     }
   } catch (error) {
     console.error("Error streaming Stellar transaction history:", error);
@@ -1053,7 +1101,7 @@ export async function calculateStrictReceivePath(
       .strictReceivePaths(sourcePublicKey, destinationAsset, destinationAmount)
       .limit(1);
 
-    const pathsResponse = await pathsCallBuilder.call();
+    const pathsResponse = await withHorizonReadRetry(() => pathsCallBuilder.call());
 
     if (pathsResponse.records.length === 0) {
       throw new StellarOperationError(
@@ -1111,6 +1159,7 @@ export async function sendPathPayment(
   destAsset: Asset,
   destAmount: string,
   path?: Asset[],
+  feeOverride?: string,
 ): Promise<string> {
   if (!isValidStellarAddress(toPublicKey)) {
     throw new StellarOperationError("invalid_address", "Invalid recipient Stellar address.");
@@ -1119,9 +1168,10 @@ export async function sendPathPayment(
   try {
     const senderKeypair = Keypair.fromSecret(fromSecretKey);
     const account = await server.loadAccount(senderKeypair.publicKey());
+    const fee = await transactionFee(feeOverride, 'path_payment');
 
     const transaction = new TransactionBuilder(account, {
-      fee: BASE_FEE,
+      fee,
       networkPassphrase: STELLAR_NETWORK,
     })
       .addOperation(
@@ -1215,7 +1265,8 @@ export async function submitMultisigPaymentWithRetry(
   amount: string,
   memo?: string,
   maxRetries: number = MULTISIG_BROADCAST_MAX_SEQUENCE_RETRIES,
-): Promise<StellarPaymentResult> {
+  feeOverride?: string,
+): Promise<string> {
   if (!isValidStellarAddress(destinationAddress)) {
     throw new StellarOperationError("invalid_address", "Invalid destination Stellar address.");
   }
@@ -1233,9 +1284,10 @@ export async function submitMultisigPaymentWithRetry(
       // Reload the account on every attempt so a retry always builds against
       // the current on-chain sequence number rather than a stale one.
       const account = await server.loadAccount(sourceKeypair.publicKey());
+      const fee = await transactionFee(feeOverride, 'multisig_payment');
 
       const builder = new TransactionBuilder(account, {
-        fee: (await server.fetchBaseFee()).toString(),
+        fee,
         networkPassphrase: STELLAR_NETWORK,
       })
         .addOperation(

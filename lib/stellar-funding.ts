@@ -10,6 +10,8 @@ import {
   FeeBumpTransaction,
   Transaction,
 } from '@stellar/stellar-sdk'
+import { getHorizonServer, withHorizonReadRetry } from './horizon-client'
+import { getServerEnv } from './server-env'
 
 /** Canonical and deprecated names for the funding wallet secret. */
 export const FUNDING_SECRET_ENV = 'STELLAR_FUNDING_WALLET_SECRET'
@@ -128,10 +130,9 @@ const RETRY_POLICY = {
  * Avoids non-null assertions and prevents import-time crashes.
  */
 function getConfig(): StellarRuntimeConfig {
-  const network = (process.env.STELLAR_NETWORK || 'testnet').toLowerCase()
-  const isMainnet = network === 'mainnet' || network === 'public'
-
-  const fundingSecret = resolveFundingSecret()
+  const env = getServerEnv()
+  const isMainnet = env.stellarNetwork === 'mainnet'
+  const fundingSecret = env.fundingSecret
   if (!fundingSecret) {
     throw new StellarFundingError(
       `Missing ${FUNDING_SECRET_ENV} environment variable (or its deprecated alias ${DEPRECATED_FUNDING_SECRET_ENV}).`,
@@ -147,28 +148,12 @@ function getConfig(): StellarRuntimeConfig {
   }
 
   return {
-    horizonUrl: isMainnet
-      ? 'https://horizon.stellar.org'
-      : 'https://horizon-testnet.stellar.org',
+    horizonUrl: env.horizonUrl,
     networkPassphrase: isMainnet ? Networks.PUBLIC : Networks.TESTNET,
     fundingSecret,
     startingBalanceXlm: '2.0',
     lowBalanceThresholdXlm: '100.0',
   }
-}
-
-/**
- * Horizon server instances keyed by URL to prevent cross-network contamination.
- */
-const serverByUrl = new Map<string, Horizon.Server>()
-
-function getServer(horizonUrl: string): Horizon.Server {
-  const existing = serverByUrl.get(horizonUrl)
-  if (existing) return existing
-
-  const created = new Horizon.Server(horizonUrl)
-  serverByUrl.set(horizonUrl, created)
-  return created
 }
 
 function keypairFromSecret(fundingSecret: string): Keypair {
@@ -237,7 +222,10 @@ function isRetryableError(e: unknown): boolean {
   const { status, tx } = extractResultCodes(e)
 
   // Network / gateway timeouts
-  if (status === 504 || status === 502 || status === 503) return true
+  if (status === 429 || status === 504 || status === 502 || status === 503) return true
+
+  const code = (e as HorizonErrorLike & { code?: string })?.code
+  if (code === 'ECONNABORTED' || code === 'ETIMEDOUT') return true
 
   // Common transient transaction codes
   if (tx === 'tx_bad_seq') return true
@@ -299,6 +287,7 @@ async function submitCreateAccountWithRetry(params: {
   const { server, networkPassphrase, fundingKeypair, destination, startingBalanceXlm } = params
 
   for (let attempt = 1; attempt <= RETRY_POLICY.maxAttempts; attempt++) {
+    let transactionHash: string | undefined
     try {
       const sourceAccount = await server.loadAccount(fundingKeypair.publicKey())
 
@@ -317,6 +306,8 @@ async function submitCreateAccountWithRetry(params: {
 
       tx.sign(fundingKeypair)
 
+      transactionHash = tx.hash().toString('hex')
+
       const result = await server.submitTransaction(tx)
 
       console.info('Account funded successfully', {
@@ -332,7 +323,25 @@ async function submitCreateAccountWithRetry(params: {
         return { status: 'skipped', reason: 'destination_already_exists' }
       }
 
-      if (attempt < RETRY_POLICY.maxAttempts && isRetryableError(e)) {
+      if (isRetryableError(e)) {
+        if (transactionHash) {
+          try {
+            const submitted = await withHorizonReadRetry(() =>
+              server.transactions().transaction(transactionHash!).call()
+            )
+            return {
+              status: 'funded',
+              txHash: (submitted as { hash?: string }).hash || transactionHash,
+            }
+          } catch (lookupError) {
+            if ((lookupError as HorizonErrorLike)?.response?.status !== 404) {
+              throw lookupError
+            }
+          }
+        }
+
+        if (attempt >= RETRY_POLICY.maxAttempts) throw e
+
         const delay = computeBackoffMs(attempt)
         console.warn('Stellar funding retry scheduled', {
           destination,
@@ -363,11 +372,8 @@ async function submitCreateAccountWithRetry(params: {
  * Get the USDC asset from environment variables.
  */
 function getUsdcAsset(): Asset {
-  const code = process.env.NEXT_PUBLIC_USDC_CODE || 'USDC'
-  const issuer =
-    process.env.NEXT_PUBLIC_USDC_ISSUER ||
-    'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'
-  return new Asset(code, issuer)
+  const env = getServerEnv()
+  return new Asset(env.usdcCode, env.usdcIssuer)
 }
 
 /**
@@ -444,7 +450,7 @@ export async function fundNewWallet(destination: string): Promise<FundResult> {
   }
 
   const cfg = getConfig()
-  const server = getServer(cfg.horizonUrl)
+  const server = getHorizonServer(cfg.horizonUrl)
   const fundingKeypair = keypairFromSecret(cfg.fundingSecret)
 
   try {
@@ -578,7 +584,7 @@ export async function fundNewWalletWithSponsoredReserves(
   }
 
   const cfg = getConfig()
-  const server = getServer(cfg.horizonUrl)
+  const server = getHorizonServer(cfg.horizonUrl)
   const fundingKeypair = keypairFromSecret(cfg.fundingSecret)
 
   try {
@@ -688,7 +694,7 @@ export async function submitFeeBumpTransaction(
   maxFeePerOperation: string = '10000' // 0.001 XLM per operation
 ): Promise<{ status: 'success' | 'failed'; txHash?: string; reason?: string }> {
   const cfg = getConfig()
-  const server = getServer(cfg.horizonUrl)
+  const server = getHorizonServer(cfg.horizonUrl)
   const fundingKeypair = keypairFromSecret(cfg.fundingSecret)
 
   try {

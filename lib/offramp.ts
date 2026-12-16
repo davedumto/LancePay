@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { getServerEnv } from '@/lib/server-env'
 
 /**
  * Default request timeout for off-ramp API calls. A hung provider request
@@ -47,9 +48,7 @@ export class OfframpUnknownOutcomeError extends OfframpError {
 }
 
 function offrampConfig() {
-  const apiKey = process.env.OFFRAMP_API_KEY
-  const apiSecret = process.env.OFFRAMP_API_SECRET
-  const apiUrl = process.env.OFFRAMP_API_URL
+  const { offrampApiKey: apiKey, offrampApiSecret: apiSecret, offrampApiUrl: apiUrl } = getServerEnv()
 
   if (!apiKey || !apiSecret || !apiUrl) {
     throw new Error('Off-ramp API configuration missing')
