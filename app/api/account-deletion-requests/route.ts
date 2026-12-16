@@ -10,6 +10,7 @@ import {
   DATA_EXPORT_NOTIFICATION_TYPE,
   DELETION_STATUS,
   type DeletionBlocker,
+  buildDeletionBlockerGuidance,
   deletionRequestSelect,
   findDeletionBlockers,
   serializeDeletionRequest,
@@ -160,6 +161,7 @@ export async function POST(request: NextRequest) {
         {
           error: 'Account cannot be deleted while activity is still in progress',
           blockers: outcome.blockers,
+          guidance: buildDeletionBlockerGuidance(outcome.blockers),
         },
         { status: 409 },
       )
