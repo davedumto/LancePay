@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
@@ -65,7 +66,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(response, { status: 200 })
   } catch (error) {
-    console.error('GET /api/kyc/status error:', error)
+    logError(error, { context: 'GET /api/kyc/status error:' })
     return NextResponse.json(
       { error: 'Failed to retrieve KYC status' },
       { status: 500 }

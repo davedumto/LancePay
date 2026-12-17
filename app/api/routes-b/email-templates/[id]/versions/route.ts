@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
@@ -60,7 +61,7 @@ export async function GET(
 
     return NextResponse.json({ data: versions }, { status: 200 });
   } catch (error) {
-    console.error('[EMAIL_TEMPLATE_VERSIONS_GET]', error);
+    logError(error, { context: '[EMAIL_TEMPLATE_VERSIONS_GET]' });
     return NextResponse.json(
       { error: 'Internal Server Error', message: 'An unexpected error occurred.' },
       { status: 500 }
@@ -136,7 +137,7 @@ export async function POST(
 
     return NextResponse.json({ data: newVersion }, { status: 201 });
   } catch (error) {
-    console.error('[EMAIL_TEMPLATE_VERSIONS_POST]', error);
+    logError(error, { context: '[EMAIL_TEMPLATE_VERSIONS_POST]' });
     return NextResponse.json(
       { error: 'Internal Server Error', message: 'An unexpected error occurred.' },
       { status: 500 }

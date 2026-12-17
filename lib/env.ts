@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 /**
  * Validated numeric environment variables.
  *
@@ -49,8 +50,7 @@ export function envNumber(
     Number.isFinite(fallback)
 
   if (!valid) {
-    console.warn(
-      `[env] ${name}="${raw}" is not a valid ${integer ? 'integer' : 'number'} ` +
+    logger.warn(`[env] ${name}="${raw}" is not a valid ${integer ? 'integer' : 'number'} ` +
         `(expected > ${min}${allowZero ? ' or equal' : ''}); using default ${fallback}`,
     )
     return fallback

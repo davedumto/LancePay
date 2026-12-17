@@ -1,5 +1,5 @@
 import { Resend } from 'resend'
-import { logger } from '@/lib/logger'
+import { logger, logError } from '@/lib/logger'
 
 type EmailResult =
   | { success: true; id?: string }
@@ -50,10 +50,10 @@ export async function sendPaymentReceivedEmail(params: PaymentEmailParams) {
       `,
     })
 
-    if (error) console.error('Email error:', error)
+    if (error) logError(error, { context: 'Email error:' })
     return { success: !error }
   } catch (error) {
-    console.error('Email send failed:', error)
+    logError(error, { context: 'Email send failed:' })
     return { success: false }
   }
 }
@@ -69,9 +69,9 @@ interface AdminAlertParams {
 export async function sendAdminAlertEmail(params: AdminAlertParams) {
   const to = process.env.ADMIN_ALERT_EMAIL
   if (!to) {
-    console.warn('ADMIN_ALERT_EMAIL not configured; admin alert email skipped', {
+    logger.warn({
       subject: params.subject,
-    })
+    }, 'ADMIN_ALERT_EMAIL not configured; admin alert email skipped')
     return { success: false, skipped: true as const }
   }
 
@@ -127,14 +127,14 @@ export async function sendAdminAlertEmail(params: AdminAlertParams) {
     })
 
     if (error) {
-      console.error('Admin alert email failed', { error })
+      logger.error({ error }, 'Admin alert email failed')
       return { success: false }
     }
     return { success: true }
   } catch (error) {
-    console.error('Admin alert email threw', {
+    logger.error({
       error: error instanceof Error ? error.message : 'Unknown error',
-    })
+    }, 'Admin alert email threw')
     return { success: false }
   }
 }
@@ -171,8 +171,8 @@ export async function sendEmail(params: { to: string; subject: string; template?
       return { success: false, reason: 'not_configured' }
     }
 
-    console.warn('Resend is not configured; logging rendered email instead of sending', { to, subject })
-    console.log(htmlContent)
+    logger.warn({ to, subject }, 'Resend is not configured; logging rendered email instead of sending')
+    logger.info(htmlContent)
     return { success: false, reason: 'development' }
   }
 
@@ -208,7 +208,7 @@ export async function sendInvoiceToClient(params: {
   paymentLink: string
 }) {
   if (!EMAIL_REGEX.test(params.clientEmail)) {
-    console.warn('sendInvoiceToClient: invalid clientEmail, skipping', params.clientEmail)
+    logger.warn('sendInvoiceToClient: invalid clientEmail, skipping', params.clientEmail)
     return { success: false, skipped: true as const }
   }
 
@@ -637,10 +637,10 @@ export async function sendInvoiceCancelledEmail(params: {
       `,
     })
 
-    if (error) console.error('Email error:', error)
+    if (error) logError(error, { context: 'Email error:' })
     return { success: !error }
   } catch (error) {
-    console.error('Email send failed:', error)
+    logError(error, { context: 'Email send failed:' })
     return { success: false }
   }
 }
@@ -667,10 +667,10 @@ export async function sendAccountDeletionScheduledEmail(params: {
       `,
     })
 
-    if (error) console.error('Email error:', error)
+    if (error) logError(error, { context: 'Email error:' })
     return { success: !error }
   } catch (error) {
-    console.error('Email send failed:', error)
+    logError(error, { context: 'Email send failed:' })
     return { success: false }
   }
 }

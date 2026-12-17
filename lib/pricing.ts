@@ -1,3 +1,4 @@
+import { logger, logError } from "@/lib/logger";
 import { AssetBalance } from "./stellar";
 import { AssetMetadata } from "./assets";
 
@@ -74,7 +75,7 @@ export async function getAssetPrices(
             );
 
             if (!response.ok) {
-                console.error("CoinGecko API error:", response.statusText);
+                logger.error("CoinGecko API error:", response.statusText);
             } else {
                 const data = await response.json();
 
@@ -93,7 +94,7 @@ export async function getAssetPrices(
                 }
             }
         } catch (error) {
-            console.error("Error fetching prices from CoinGecko:", error);
+            logError(error, { context: "Error fetching prices from CoinGecko:" });
         }
     }
 
