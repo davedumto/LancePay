@@ -1,3 +1,4 @@
+import { logger, logError } from "@/lib/logger";
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { sendInvoiceCancelledEmail } from '@/lib/email'
@@ -77,17 +78,17 @@ export async function GET(request: Request) {
                         })
 
                         if (!emailSent || !emailSent.success) {
-                            console.warn(`Failed to send cancellation email for invoice ${invoice.id}`)
+                            logger.warn(`Failed to send cancellation email for invoice ${invoice.id}`)
                         }
                     }
                 } catch (emailError) {
-                    console.error(`Failed to send cancellation email for invoice ${invoice.id}:`, emailError)
+                    logger.error({ detail: emailError }, `Failed to send cancellation email for invoice ${invoice.id}:`)
                 }
 
                 cancelledIds.push(invoice.id)
                 cancelledCount++
             } catch (error) {
-                console.error(`Failed to automatically cancel invoice ${invoice.id}:`, error)
+                logError(error, { context: `Failed to automatically cancel invoice ${invoice.id}:` })
                 // Transaction rollback ensures invoice remains in pending state without partial updates
             }
         }
@@ -98,7 +99,7 @@ export async function GET(request: Request) {
             cancelledInvoiceIds: cancelledIds,
         })
     } catch (error) {
-        console.error('Fatal error running auto-cancellation cron:', error)
+        logError(error, { context: 'Fatal error running auto-cancellation cron:' })
         return NextResponse.json(
             { error: 'Internal server error processing cron jobs' },
             { status: 500 }

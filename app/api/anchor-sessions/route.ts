@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
@@ -62,7 +63,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ sessions: sessionsWithStatus }, { status: 200 })
   } catch (error) {
-    console.error('GET /api/anchor-sessions error:', error instanceof Error ? error.message : 'Unknown error')
+    logger.error('GET /api/anchor-sessions error:', error instanceof Error ? error.message : 'Unknown error')
 
     return NextResponse.json(
       { error: 'Internal Server Error', message: 'Failed to fetch anchor sessions' },
@@ -172,7 +173,7 @@ export async function POST(request: NextRequest) {
         memo: body.memo,
       })
     } catch (error) {
-      console.error('SEP-24 initiation error:', error instanceof Error ? error.message : 'Unknown error')
+      logger.error('SEP-24 initiation error:', error instanceof Error ? error.message : 'Unknown error')
       return NextResponse.json(
         { error: 'Internal Server Error', message: 'Failed to initiate anchor session' },
         { status: 500 }
@@ -224,10 +225,8 @@ export async function POST(request: NextRequest) {
     )
   } catch (error) {
     // NEVER log jwtToken even in error handling
-    console.error(
-      'POST /api/anchor-sessions error:',
-      error instanceof Error ? error.message : 'Unknown error'
-    )
+    logger.error('POST /api/anchor-sessions error:',
+      error instanceof Error ? error.message : 'Unknown error')
 
     return NextResponse.json(
       { error: 'Internal Server Error', message: 'Failed to create anchor session' },

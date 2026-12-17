@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { envNumber } from '@/lib/env'
+import { logger } from '@/lib/logger'
 
 const ENV_NAME = 'TEST_NUMERIC_ENV'
 
 describe('envNumber', () => {
   beforeEach(() => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(logger, 'warn').mockImplementation(() => {})
   })
 
   afterEach(() => {
@@ -15,7 +16,7 @@ describe('envNumber', () => {
 
   it('returns the fallback when the variable is unset', () => {
     expect(envNumber(ENV_NAME, 42)).toBe(42)
-    expect(console.warn).not.toHaveBeenCalled()
+    expect(logger.warn).not.toHaveBeenCalled()
   })
 
   it('returns the fallback when the variable is empty', () => {
@@ -28,7 +29,7 @@ describe('envNumber', () => {
   it('accepts a valid integer', () => {
     process.env[ENV_NAME] = '432000000'
     expect(envNumber(ENV_NAME, 42, { integer: true })).toBe(432000000)
-    expect(console.warn).not.toHaveBeenCalled()
+    expect(logger.warn).not.toHaveBeenCalled()
   })
 
   it('accepts a valid decimal when integer is not required', () => {
@@ -39,7 +40,7 @@ describe('envNumber', () => {
   it('rejects non-numeric input like "5d" and warns', () => {
     process.env[ENV_NAME] = '5d'
     expect(envNumber(ENV_NAME, 42)).toBe(42)
-    expect(console.warn).toHaveBeenCalledWith(
+    expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining(ENV_NAME),
     )
   })
@@ -47,7 +48,7 @@ describe('envNumber', () => {
   it('rejects negative values', () => {
     process.env[ENV_NAME] = '-5'
     expect(envNumber(ENV_NAME, 42)).toBe(42)
-    expect(console.warn).toHaveBeenCalled()
+    expect(logger.warn).toHaveBeenCalled()
   })
 
   it('rejects zero unless allowZero is set', () => {
@@ -72,7 +73,7 @@ describe('envNumber', () => {
 
 describe('KYC_REVIEW_SLA_WINDOW_MS validation', () => {
   beforeEach(() => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(logger, 'warn').mockImplementation(() => {})
   })
 
   afterEach(() => {

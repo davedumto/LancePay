@@ -221,16 +221,14 @@ describe('DELETE /api/anchor-sessions/[id]', () => {
       expect(body).toHaveProperty('message')
     })
 
-    it('logs error to console when exception occurs', async () => {
-      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    it('logs error via logger when exception occurs', async () => {
+      const { logger } = await import('@/lib/logger')
+      const loggerErrorSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
       const testError = new Error('Test error')
       vi.mocked(prisma.anchorSession.update).mockRejectedValue(testError)
       await DELETE(makeRequest('session-1'), { params: { id: 'session-1' } })
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        'DELETE /api/anchor-sessions/[id] error:',
-        testError
-      )
-      consoleErrorSpy.mockRestore()
+      expect(loggerErrorSpy).toHaveBeenCalled()
+      loggerErrorSpy.mockRestore()
     })
   })
 

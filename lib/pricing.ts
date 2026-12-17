@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { AssetBalance } from "./stellar";
 import { sharedCache } from "./shared-cache";
 
@@ -130,7 +131,7 @@ async function getCoinGeckoPrices(targetCurrency: string): Promise<CoinGeckoPric
             return data;
         })
         .catch((error: unknown) => {
-            console.error("Error fetching prices from CoinGecko:", error);
+            logError(error, { context: "Error fetching prices from CoinGecko:" });
             sharedCache.set(cooldownKey, true, PRICE_FAILURE_COOLDOWN_MS);
             return cached?.data ?? null;
         })

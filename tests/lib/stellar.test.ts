@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { Account, Asset, Keypair, type Transaction } from '@stellar/stellar-sdk'
+import { Account, Asset, Keypair, MuxedAccount, type Transaction } from '@stellar/stellar-sdk'
 
 const {
   mockLoadAccount,
@@ -464,7 +464,6 @@ describe('sendPathPayment', () => {
   })
 
   it('attaches a sanitized memo', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
     await pay('100', { quote: quoteFor('100'), memo: `  ${'a'.repeat(25)}😀` })
 
     expect(submitted().memo.type).toBe('text')
@@ -474,5 +473,20 @@ describe('sendPathPayment', () => {
   it('omits the memo when none is given', async () => {
     await pay('100', { quote: quoteFor('100') })
     expect(submitted().memo.type).toBe('none')
+  })
+
+  it('pays a muxed destination and still enforces slippage', async () => {
+    const muxed = new MuxedAccount(new Account(recipient.publicKey(), '0'), '424242').accountId()
+    const payMuxed = (sendMax: string) =>
+      sendPathPayment(
+        sender.secret(), muxed, EURT, sendMax, USDC, '10', undefined, undefined,
+        { quote: quoteFor('100') },
+      )
+
+    await expect(payMuxed('102')).rejects.toMatchObject({ type: 'slippage_exceeded' })
+    await expect(payMuxed('100')).resolves.toBe('path-hash')
+    expect(submitted().operations[0]).toMatchObject({ destination: recipient.publicKey() })
+    expect(submitted().memo.type).toBe('id')
+    expect(String(submitted().memo.value)).toBe('424242')
   })
 })

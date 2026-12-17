@@ -7,6 +7,7 @@ import {
   calculatePortfolioValue,
   getAssetPrices,
 } from '@/lib/pricing'
+import { logger } from '@/lib/logger'
 import { sharedCache } from '@/lib/shared-cache'
 
 const START = new Date('2026-01-01T00:00:00Z').getTime()
@@ -29,7 +30,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   vi.stubEnv('COINGECKO_API_URL', '')
   vi.stubEnv('COINGECKO_PRO_API_KEY', '')
-  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(logger, 'error').mockImplementation(() => {})
 })
 
 afterEach(() => {
@@ -154,6 +155,6 @@ describe('CoinGecko configuration', () => {
 
     expect(await xlmPrice()).toBeUndefined()
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(console.error).toHaveBeenCalled()
+    expect(logger.error).toHaveBeenCalled()
   })
 })

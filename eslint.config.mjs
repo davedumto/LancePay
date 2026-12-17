@@ -31,6 +31,13 @@ const eslintConfig = [
       "no-case-declarations": "warn",
     },
   },
+  {
+    files: ["app/**/*.{js,jsx,ts,tsx}", "lib/**/*.{js,jsx,ts,tsx}"],
+    ignores: ["**/*.test.*"],
+    rules: {
+      "no-console": "error",
+    },
+  },
 ];
 
 export default eslintConfig;

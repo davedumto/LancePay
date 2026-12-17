@@ -12,10 +12,14 @@
     "postinstall": "prisma generate",
     "build": "next build",
     "start": "next start",
+    "typecheck": "tsc --noEmit -p .",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx --ignore-pattern '.next/**' --ignore-pattern 'scripts/**'",
     "test": "npx vitest run",
     "test:watch": "npx vitest",
-    "audit": "npm audit --audit-level=moderate"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "audit": "npm audit --audit-level=moderate",
+    "audit:check": "node scripts/check-npm-audit.mjs",
+    "prepare": "husky"
   },
   "dependencies": {
     "@ai-sdk/openai": "^3.0.34",
@@ -66,6 +70,8 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
     "@tailwindcss/postcss": "^4.0.0-beta.9",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
     "@types/bcrypt": "^6.0.0",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.10.2",
@@ -79,11 +85,24 @@
     "cross-env": "^10.1.0",
     "eslint": "^9.17.0",
     "eslint-config-next": "15.1.2",
+    "husky": "^9.1.7",
+    "jsdom": "^29.1.1",
+    "lint-staged": "^16.4.0",
     "pino-pretty": "^13.1.3",
+    "prettier": "^3.10.3",
     "prisma": "^6.19.2",
     "tailwindcss": "^4.0.0-beta.9",
     "typescript": "^5.7.2",
     "vite": "^7.3.6",
     "vitest": "^4.1.10"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,jsx,mjs,cjs}": [
+      "eslint --no-warn-ignored",
+      "prettier --check"
+    ],
+    "*.{json,md,yml,yaml,css}": [
+      "prettier --check"
+    ]
   }
 }

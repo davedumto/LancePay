@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ apiKeys }, { status: 200 })
   } catch (error) {
-    console.error('GET /api/api-keys error:', error)
+    logError(error, { context: 'GET /api/api-keys error:' })
     return NextResponse.json(
       { error: 'Failed to retrieve API keys' },
       { status: 500 }
@@ -147,7 +148,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     )
   } catch (error) {
-    console.error('POST /api/api-keys error:', error)
+    logError(error, { context: 'POST /api/api-keys error:' })
     // Ensure rawKey is never logged
     return NextResponse.json(
       { error: 'Failed to create API key' },

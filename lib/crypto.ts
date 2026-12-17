@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 import crypto from 'crypto'
 
 /**
@@ -44,9 +45,7 @@ function resolveSecretKey(): string {
   }
   if (!warnedAboutFallback) {
     warnedAboutFallback = true
-    console.warn(
-      'ENCRYPTION_KEY is not set; using an insecure development-only fallback key'
-    )
+    logger.warn('ENCRYPTION_KEY is not set; using an insecure development-only fallback key')
   }
   return DEV_FALLBACK_SECRET
 }

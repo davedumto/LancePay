@@ -36,6 +36,7 @@ git checkout -b refactor-payment-flow
 ```
 
 **Branch Naming Convention:**
+
 - `feat-` for new features
 - `fix-` for bug fixes
 - `docs-` for documentation changes
@@ -60,6 +61,7 @@ git commit -m "feat: add NGN currency converter to dashboard"
 ```
 
 **Commit Message Format:**
+
 ```
 <type>: <description>
 
@@ -67,6 +69,7 @@ git commit -m "feat: add NGN currency converter to dashboard"
 ```
 
 **Types:**
+
 - `feat:` New feature
 - `fix:` Bug fix
 - `docs:` Documentation changes
@@ -75,6 +78,7 @@ git commit -m "feat: add NGN currency converter to dashboard"
 - `test:` Adding or updating tests
 
 **Examples:**
+
 ```bash
 git commit -m "feat: add Yellow Card withdrawal integration"
 git commit -m "fix: resolve invoice PDF generation error"
@@ -88,6 +92,7 @@ git push origin YOUR_BRANCH_NAME
 ```
 
 For example:
+
 ```bash
 git push origin feat-add-currency-converter
 ```
@@ -110,6 +115,7 @@ git push origin feat-add-currency-converter
 ## 🧪 Test File Location Rules
 
 Vitest is configured to run tests matching the following include patterns (`vitest.config.ts`):
+
 - `tests/**/*.test.ts`: Integration, end-to-end, and cross-cutting test suites.
 - `app/**/__tests__/**/*.test.ts` & `app/**/*.test.ts`: Next.js App Router route and component tests.
 - `lib/**/*.test.ts`: Core utility and library unit tests.
@@ -130,9 +136,11 @@ All new and existing unit/integration tests must reside within one of these path
 
 ```markdown
 ## Description
+
 Brief description of what this PR does
 
 ## Type of Change
+
 - [ ] New feature
 - [ ] Bug fix
 - [ ] Documentation update
@@ -140,12 +148,15 @@ Brief description of what this PR does
 - [ ] Other (please describe)
 
 ## Related Issue
+
 Closes #(issue number)
 
 ## How Has This Been Tested?
+
 Describe how you tested your changes
 
 ## Screenshots (if applicable)
+
 Add screenshots for UI changes
 ```
 
@@ -154,6 +165,7 @@ Add screenshots for UI changes
 ## 🛠️ Development Setup
 
 ### Prerequisites
+
 - Node.js 20+ (see `engines` in package.json)
 - npm 10+ — this repo is **npm-only**: `packageManager` is pinned and CI
   installs with `npm ci`. Do not commit `pnpm-lock.yaml`, `yarn.lock` or
@@ -227,6 +239,7 @@ See [CODE_STYLE.md](./docs/CODE_STYLE.md) for full guidelines.
 Standalone test, verification, and simulation scripts are located in the `scripts/` directory (excluded from Next.js type check and ESLint). Never place ad-hoc test scripts or scratch files in the repository root.
 
 Available scripts:
+
 - **`scripts/test-fee-quote.js`**: Simulates fee quotes, breakdown calculations (on-ramp, network, off-ramp), and effective NGN exchange rate math across tiers.
   ```bash
   node scripts/test-fee-quote.js
@@ -285,6 +298,7 @@ Have an idea? Create an issue with:
 ## 🎯 Good First Issues
 
 Looking for where to start? Check out issues labeled:
+
 - `good first issue` — Perfect for newcomers
 - `help wanted` — We need community help
 - `documentation` — Improve our docs
@@ -297,6 +311,52 @@ Looking for where to start? Check out issues labeled:
 - Focus on constructive feedback
 - Help others learn and grow
 - Keep discussions professional
+
+---
+
+## 🔒 Security Audits & Advisory Triage
+
+CI runs `npm run audit:check` (`scripts/check-npm-audit.mjs`) on every pull request and on a weekly schedule. It fails on **unallowlisted** `high` or `critical` advisories.
+
+To triage a new advisory:
+
+1. Run `npm audit` locally to inspect the dependency path and whether a non-breaking upgrade exists.
+2. If an upgrade fixes it, update `package.json` / `package-lock.json` via `npm update` or `npm install`.
+3. If no fix is available yet or a transitive dependency cannot be upgraded safely, add a temporary entry to `config/audit-allowlist.json`:
+   ```json
+   {
+     "allowlist": [
+       {
+         "id": "1099999",
+         "package": "example-pkg",
+         "severity": "high",
+         "expiresAt": "2026-06-01",
+         "reason": "Transitive dependency in stellar-sdk; no runtime exposure in server routes."
+       }
+     ]
+   }
+   ```
+   Expired entries automatically fail `npm run audit:check` so waivers are re-evaluated.
+
+---
+
+## 🪝 Pre-Commit Hooks (`husky` + `lint-staged`)
+
+`npm ci` / `npm install` runs `"prepare": "husky"` automatically to install `.husky/pre-commit`. On every commit, the hook:
+
+- Skips automatically in CI (`CI` environment variable set).
+- Runs `npx lint-staged` (`eslint` and `prettier --check` on staged files).
+- Runs `npx vitest related --run --passWithNoTests --testTimeout=10000` on staged JS/TS files.
+
+### Emergency Bypass
+
+For urgent hotfixes or documentation-only commits where a hook blocks unexpectedly, you can bypass it with:
+
+```bash
+git commit --no-verify -m "fix: urgent hotfix"
+```
+
+Use `--no-verify` sparingly — CI still enforces lint, typecheck, and all test suites.
 
 ---
 

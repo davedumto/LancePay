@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { Decimal } from '@prisma/client/runtime/library'
 import type { Prisma } from '@prisma/client'
 import { parsePositiveMoney } from './money'
@@ -128,7 +129,7 @@ export async function reserveWithdrawalInTransaction(
         actionRequired:
           'Review recent refunds, fees, or failed payouts for this user if drift recurs.',
       }).catch((err) => {
-        console.error('Failed to send ledger drift admin alert:', err)
+        logError(err, { context: 'Failed to send ledger drift admin alert:' })
       })
     }
   }

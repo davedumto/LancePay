@@ -103,8 +103,9 @@ export { redact };
 /**
  * Enhanced error logging that works with the new pino logger.
  */
-export const logError = (error: Error, errorInfo?: { [key: string]: any }) => {
-  logger.error({ err: error, ...stripSensitiveFields(errorInfo) }, error.message);
+export const logError = (error: unknown, errorInfo?: Record<string, unknown>) => {
+  const err = error instanceof Error ? error : new Error(String(error));
+  logger.error({ err, ...stripSensitiveFields(errorInfo) }, err.message);
 };
 
 // Also export standard pino methods for convenience if needed
