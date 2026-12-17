@@ -314,49 +314,34 @@ Looking for where to start? Check out issues labeled:
 
 ---
 
-## 🔒 Security Audits & Advisory Triage
+## 🏷️ Issue Templates & Labels
 
-CI runs `npm run audit:check` (`scripts/check-npm-audit.mjs`) on every pull request and on a weekly schedule. It fails on **unallowlisted** `high` or `critical` advisories.
+Issues use structured forms under `.github/ISSUE_TEMPLATE/` (blank issues are disabled; security reports go through [SECURITY.md](./SECURITY.md) / GitHub Security Advisories):
 
-To triage a new advisory:
-
-1. Run `npm audit` locally to inspect the dependency path and whether a non-breaking upgrade exists.
-2. If an upgrade fixes it, update `package.json` / `package-lock.json` via `npm update` or `npm install`.
-3. If no fix is available yet or a transitive dependency cannot be upgraded safely, add a temporary entry to `config/audit-allowlist.json`:
-   ```json
-   {
-     "allowlist": [
-       {
-         "id": "1099999",
-         "package": "example-pkg",
-         "severity": "high",
-         "expiresAt": "2026-06-01",
-         "reason": "Transitive dependency in stellar-sdk; no runtime exposure in server routes."
-       }
-     ]
-   }
-   ```
-   Expired entries automatically fail `npm run audit:check` so waivers are re-evaluated.
+- `bug` + `triage`: Bug reports (`bug_report.yml`)
+- `enhancement` + `triage`: Feature requests (`feature_request.yml`)
+- `engineering` + `triage`: Infrastructure, testing, and maintenance tasks (`engineering_task.yml`)
 
 ---
 
-## 🪝 Pre-Commit Hooks (`husky` + `lint-staged`)
+## 🔄 Dependency Update Policy (Dependabot)
 
-`npm ci` / `npm install` runs `"prepare": "husky"` automatically to install `.husky/pre-commit`. On every commit, the hook:
+`.github/dependabot.yml` checks `npm` and `github-actions` on a **weekly** schedule (capped at 5 open PRs per ecosystem):
+- `next` (`next`, `eslint-config-next`) and `prisma` (`prisma`, `@prisma/*`) updates are grouped together.
+- Major version bumps for `react` and `react-dom` are ignored so breaking framework migrations are handled manually.
+- All Dependabot PRs must pass CI before merging.
 
-- Skips automatically in CI (`CI` environment variable set).
-- Runs `npx lint-staged` (`eslint` and `prettier --check` on staged files).
-- Runs `npx vitest related --run --passWithNoTests --testTimeout=10000` on staged JS/TS files.
+---
 
-### Emergency Bypass
+## 📊 Test Coverage
 
-For urgent hotfixes or documentation-only commits where a hook blocks unexpectedly, you can bypass it with:
+Run Vitest with the `v8` coverage provider locally:
 
 ```bash
-git commit --no-verify -m "fix: urgent hotfix"
+npm run test:coverage
 ```
 
-Use `--no-verify` sparingly — CI still enforces lint, typecheck, and all test suites.
+Coverage includes `lib/**/*.ts` and the money-moving API routes (`app/api/withdrawals/**`, `app/api/webhooks/**`, `app/api/invoices/**`) and enforces minimum thresholds configured in `vitest.config.ts`. CI uploads the `coverage/` report as a workflow artifact.
 
 ---
 

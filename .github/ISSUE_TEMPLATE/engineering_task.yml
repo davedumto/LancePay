@@ -1,0 +1,26 @@
+name: Engineering Task
+description: Propose an infrastructure, testing, or maintenance task
+title: "[Task]: "
+labels: ["engineering", "triage"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What engineering work is needed and why?
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Technical Scope
+      description: Files, modules, or workflows affected.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: Verification checks and expected outcomes.
+    validations:
+      required: true

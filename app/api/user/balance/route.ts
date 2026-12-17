@@ -114,9 +114,8 @@ export async function GET(request: NextRequest) {
       usd: usdcAsset?.balance || '0',
       xlm: xlmAsset?.balance || '0',
       address: user.wallet.address,
-      totalValue,
-      totalValueIsEstimate: held.some((asset) => asset.isEstimate),
-      unpricedAssets: held.filter((asset) => asset.unpriced).map((asset) => asset.code),
+      funded: balances.length > 0,
+      walletStatus: balances.length === 0 ? 'activating' : 'active',
       assets,
     })
   } catch (error) {
