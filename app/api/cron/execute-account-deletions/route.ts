@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { DELETION_STATUS, findDeletionBlockers } from '@/lib/account-deletion'
+import { ANONYMIZE_TRANSACTION_OPTIONS, anonymizeUser } from '@/lib/account-anonymization'
 import { logger } from '@/lib/logger'
 
 export async function GET(request: Request) {
@@ -26,6 +27,7 @@ export async function GET(request: Request) {
       completed: 0,
       parked: 0,
       racedOrSkipped: 0,
+      failed: 0,
     }
 
     for (const req of dueRequests) {
@@ -72,30 +74,36 @@ export async function GET(request: Request) {
         continue
       }
 
-      // 4. No blockers: complete deletion
-      await prisma.$transaction(async (tx) => {
-        await tx.accountDeletionRequest.update({
+      // 4. No blockers: anonymize the account and complete the request together.
+      // See docs/account-anonymization-policy.md for what is kept.
+      try {
+        const summary = await prisma.$transaction(async (tx) => {
+          const result = await anonymizeUser(tx, req.userId, now)
+          await tx.accountDeletionRequest.update({
+            where: { id: req.id },
+            data: {
+              status: DELETION_STATUS.COMPLETED,
+              completedAt: new Date(),
+            },
+          })
+          return result
+        }, ANONYMIZE_TRANSACTION_OPTIONS)
+        logger.info(
+          { userId: req.userId, requestId: req.id, ...summary },
+          'Account deletion executed successfully'
+        )
+      } catch (error) {
+        // Nothing was changed. Release the claim so the next run retries, and
+        // carry on with the other requests.
+        logger.error({ err: error, userId: req.userId, requestId: req.id }, 'Account anonymization failed')
+        await prisma.accountDeletionRequest.update({
           where: { id: req.id },
-          data: {
-            status: DELETION_STATUS.COMPLETED,
-            completedAt: new Date(),
-          },
+          data: { status: DELETION_STATUS.PENDING },
         })
+        results.failed++
+        continue
+      }
 
-        // Deactivate user profile / revoke settings
-        await tx.user.update({
-          where: { id: req.userId },
-          data: {
-            publicVisibility: false,
-            twoFactorEnabled: false,
-            twoFactorSecret: null,
-            phone: null,
-            avatarUrl: null,
-          },
-        })
-      })
-
-      logger.info({ userId: req.userId, requestId: req.id }, 'Account deletion executed successfully')
       results.completed++
     }
 
