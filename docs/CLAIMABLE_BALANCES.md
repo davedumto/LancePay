@@ -19,7 +19,8 @@ LancePay specifies a two-step claimable balance lifecycle:
 1. **Account Existence Check**: Verify if the specified recipient's Stellar public key exists on the network (Horizon account lookup).
 2. **Missing Account Scenario**: If the account does not exist (HTTP 404 from Horizon), inform the sender that the recipient must create and fund an account with XLM, or trigger an automated wallet funding flow.
 3. **Creation without Trustline**: Build the claimable balance transaction using `Claimant.predicateUnconditional()`. This succeeds on-chain even if the recipient lacks a USDC trustline.
-4. **Notifications**: Dispatch internal event notifications alerting the recipient of an incoming balance.
+4. **Fallback from a Direct Payment**: Payment builders in `lib/stellar.ts` throw a typed `StellarOperationError`. Pass it to `shouldFallBackToClaimableBalance` from `lib/claimable-balances.ts`: `no_destination` and `no_trustline` can be retried as a claimable balance, while `insufficient_funds`, `line_full` and `payment_failed` must be surfaced to the sender.
+5. **Notifications**: Dispatch internal event notifications alerting the recipient of an incoming balance.
 
 #### Step 2: Claiming (Recipient) — Planned
 > **Note**: Automated API claiming endpoints are planned under `/api/stellar/claimable-balances`. They are not implemented in the legacy `/api/routes-d/` tree.

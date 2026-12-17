@@ -5,6 +5,8 @@
  * planned /api/stellar/claimable-balances endpoints.
  */
 
+import type { StellarError } from './stellar'
+
 export const OP_NO_TRUST_ERROR_MESSAGE =
   'Recipient must add USDC trustline before claiming. Please add a USDC trustline to your account first.'
 
@@ -13,6 +15,30 @@ export const CLAIMABLE_BALANCE_PLANNED_ROUTES = {
   claim: '/api/stellar/claimable-balances/claim',
   create: '/api/stellar/claimable-balances/create',
 } as const
+
+/** Reads the `type` of a typed StellarError, if the value carries one. */
+function stellarErrorType(error: unknown): StellarError['type'] | undefined {
+  if (!error || typeof error !== 'object') return undefined
+  return (error as Partial<StellarError>).type
+}
+
+/**
+ * Whether a failed direct payment should be retried as a claimable balance.
+ *
+ * A claimable balance can be created while the recipient has no account or no
+ * trustline, so those two failures are recoverable. Every other failure (the
+ * sender is underfunded, the recipient's trustline is full, an unknown result
+ * code) is not fixed by changing the payment type and must be surfaced.
+ */
+export function shouldFallBackToClaimableBalance(error: unknown): boolean {
+  switch (stellarErrorType(error)) {
+    case 'no_destination':
+    case 'no_trustline':
+      return true
+    default:
+      return false
+  }
+}
 
 /**
  * Detects whether an error, Horizon response, or error string indicates an `op_no_trust` condition.
@@ -25,6 +51,8 @@ export function isOpNoTrustError(error: unknown): boolean {
   }
 
   if (typeof error === 'object') {
+    if (stellarErrorType(error) === 'no_trustline') return true
+
     const errObj = error as Record<string, unknown>
 
     if (errObj.code === 'op_no_trust' || errObj.opCode === 'op_no_trust') {
