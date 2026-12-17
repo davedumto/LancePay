@@ -12,6 +12,7 @@
     "postinstall": "prisma generate",
     "build": "next build",
     "start": "next start",
+    "typecheck": "tsc --noEmit -p .",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx --ignore-pattern '.next/**' --ignore-pattern 'scripts/**'",
     "test": "npx vitest run",
     "test:watch": "npx vitest",
