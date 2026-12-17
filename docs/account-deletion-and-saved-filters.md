@@ -11,6 +11,7 @@ This note covers the account deletion request lifecycle (`/api/account-deletion-
 - `POST` creates the row as `pending` with `scheduledAt = now + 30 days` (`ACCOUNT_DELETION_GRACE_DAYS` in `lib/account-deletion.ts`). If the user's previous request was cancelled, the same row is re-opened with a fresh grace period.
 - A request is cancellable only while it is `pending` and `scheduledAt` is still in the future.
 - Whatever executes deletions must claim a row with a conditional update on `status = 'pending' AND scheduledAt <= now()` and move it out of `pending` before doing any work. Cancellation uses the mirror condition (`status = 'pending' AND scheduledAt > now`), so a cancel and a claim can never both succeed.
+- Execution anonymizes the account instead of deleting its rows. [account-anonymization-policy.md](./account-anonymization-policy.md) lists what is kept, changed and deleted for each model. If it fails, the request goes back to `pending` for the next run.
 
 ### `GET /api/account-deletion-requests`
 
