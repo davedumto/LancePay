@@ -1,4 +1,6 @@
 import { Decimal } from '@prisma/client/runtime/library'
+import { logger } from '@/lib/logger'
+import { isValidTimeZone, resolveUserTimeZone, type TimeZoneUser } from '@/lib/timezone'
 
 // Tolerances for matching a ManualPayment against a BankStatementLine. Bank
 // charges and rounding can shave a little off the credited amount, and a
@@ -44,6 +46,29 @@ export function calendarDate(instant: Date, timeZone?: string | null): string {
     }
   }
   return instant.toISOString().slice(0, 10)
+}
+
+// Users already warned about, so a bad zone does not log on every match. This is
+// per process; the cap only bounds memory.
+const warnedUserIds = new Set<string>()
+const MAX_WARNED_USERS = 10_000
+
+/**
+ * Calendar date of an instant for a user, in their saved time zone or the
+ * default for their account. Zones are validated when saved, but older rows may
+ * hold an unknown one; those use UTC and are logged once per user.
+ */
+export function userCalendarDate(instant: Date, user: TimeZoneUser & { id: string }): string {
+  const timeZone = resolveUserTimeZone(user)
+  if (!isValidTimeZone(timeZone) && !warnedUserIds.has(user.id)) {
+    if (warnedUserIds.size >= MAX_WARNED_USERS) warnedUserIds.clear()
+    warnedUserIds.add(user.id)
+    logger.warn(
+      { userId: user.id, timezone: timeZone },
+      'Unknown user timezone; reconciling manual payments in UTC',
+    )
+  }
+  return calendarDate(instant, timeZone)
 }
 
 /** Whole calendar days between two YYYY-MM-DD dates, ignoring order. */
