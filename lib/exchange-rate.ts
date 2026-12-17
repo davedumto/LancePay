@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 const API_KEY = process.env.EXCHANGE_RATE_API_KEY;
 
 const FALLBACK_RATE = 1600;
@@ -166,7 +167,7 @@ export async function getUsdToNgnRate(): Promise<ExchangeRateResult> {
         fromCache: false,
       };
     } catch (error) {
-      console.error("Exchange rate fetch failed:", error);
+      logError(error, { context: "Exchange rate fetch failed:" });
 
       // Stale-while-revalidate: return previous good rate if available
       if (cachedRate !== null && lastFetched !== null) {

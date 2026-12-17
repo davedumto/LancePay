@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 // app/api/routes-b/email-suppressions/[id]/route.ts
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -59,7 +60,7 @@ export async function DELETE(
       { status: 200 }
     );
   } catch (error) {
-    console.error('Failed to delete email suppression:', error);
+    logError(error, { context: 'Failed to delete email suppression:' });
     return NextResponse.json(
       { error: { code: 'INTERNAL_SERVER_ERROR', message: 'An unexpected error occurred' } },
       { status: 500 }

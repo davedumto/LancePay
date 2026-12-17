@@ -42,7 +42,7 @@ export async function GET(
     clientName: invoice.clientName || 'Client',
     clientEmail: invoice.clientEmail,
     description: invoice.description,
-    amount: Number(invoice.amount),
+    amount: invoice.amount.toString(),
     currency: invoice.currency,
     status: invoice.status,
     dueDate: invoice.dueDate?.toISOString() ?? null,

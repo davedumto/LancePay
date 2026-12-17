@@ -59,7 +59,7 @@ function normalizeStellarNetwork(
  */
 export function resolveStellarNetwork(
   env: Record<string, string | undefined>,
-  warn: (message: string) => void = console.warn,
+  warn: (message: string) => void = (message) => logger.warn(message),
 ): 'testnet' | 'mainnet' | undefined {
   const canonicalRaw = env[STELLAR_NETWORK_ENV]?.trim()
   const aliasRaw = env[DEPRECATED_STELLAR_NETWORK_ENV]?.trim()
@@ -84,7 +84,7 @@ export function resolveStellarNetwork(
 export function validateServerEnv(
   env: Record<string, string | undefined>,
   mode: string,
-  warn: (message: string) => void = console.warn,
+  warn: (message: string) => void = (message) => logger.warn(message),
 ): ServerEnv {
   const parsed = serverEnvSchema.safeParse(env)
   const issues = parsed.success

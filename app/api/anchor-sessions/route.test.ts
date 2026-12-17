@@ -540,20 +540,21 @@ describe('POST /api/anchor-sessions', () => {
       expect(callArgs.select).not.toHaveProperty('jwtToken')
     })
 
-    it('jwtToken never appears in console.error calls', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    it('jwtToken never appears in logger error calls', async () => {
+      const { logger } = await import('@/lib/logger')
+      const loggerSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
       vi.mocked(prisma.anchorSession.upsert).mockRejectedValue(new Error('DB error'))
 
       await POST(makeRequest('POST', { anchorId: 'moneygram' }))
 
-      const errorCalls = consoleSpy.mock.calls
-      const errorStrings = errorCalls.map((call) => String(call[1]))
+      const errorCalls = loggerSpy.mock.calls
+      const errorStrings = errorCalls.map((call) => JSON.stringify(call))
       const combined = errorStrings.join(' ')
 
       expect(combined).not.toContain('eyJ')
       expect(combined).not.toContain(mockSep24Result.jwtToken)
 
-      consoleSpy.mockRestore()
+      loggerSpy.mockRestore()
     })
   })
 

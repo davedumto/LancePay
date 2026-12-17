@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 import {
   Asset,
   BASE_FEE,
@@ -23,7 +24,7 @@ let fundingSecretWarningEmitted = false
 function warnFundingSecretOnce(message: string): void {
   if (fundingSecretWarningEmitted) return
   fundingSecretWarningEmitted = true
-  console.warn(message)
+  logger.warn(message)
 }
 
 /**
@@ -308,12 +309,12 @@ async function submitCreateAccountWithRetry(params: {
 
       const result = await server.submitTransaction(tx)
 
-      console.info('Account funded successfully', {
+      logger.info({
         destination,
         txHash: result.hash,
         startingBalance: startingBalanceXlm,
         attempt,
-      })
+      }, 'Account funded successfully')
 
       return { status: 'funded', txHash: result.hash }
     } catch (e) {
@@ -341,14 +342,14 @@ async function submitCreateAccountWithRetry(params: {
         if (attempt >= RETRY_POLICY.maxAttempts) throw e
 
         const delay = computeBackoffMs(attempt)
-        console.warn('Stellar funding retry scheduled', {
+        logger.warn({
           destination,
           attempt,
           nextAttempt: attempt + 1,
           maxAttempts: RETRY_POLICY.maxAttempts,
           delayMs: delay,
           error: extractResultCodes(e),
-        })
+        }, 'Stellar funding retry scheduled')
         await sleep(delay)
         continue
       }
@@ -405,7 +406,7 @@ async function establishUsdcTrustline(params: {
   )
 
   if (hasTrustline) {
-    console.info('USDC trustline already exists', { destination })
+    logger.info({ destination }, 'USDC trustline already exists')
     return
   }
 
@@ -423,7 +424,7 @@ async function establishUsdcTrustline(params: {
 
   await server.submitTransaction(tx)
 
-  console.info('USDC trustline established', { destination })
+  logger.info({ destination }, 'USDC trustline established')
 }
 
 /**
@@ -486,10 +487,10 @@ export async function fundNewWallet(destination: string): Promise<FundResult> {
           destination,
         })
       } catch (e) {
-        console.error('Failed to establish USDC trustline', {
+        logger.error({
           destination,
           error: (e as Error)?.message,
-        })
+        }, 'Failed to establish USDC trustline')
         // Don't fail the entire funding — the trustline can be retried later
       }
     }
@@ -509,12 +510,12 @@ export async function fundNewWallet(destination: string): Promise<FundResult> {
     }
   } catch (e) {
     const err = e as Error
-    console.error('Stellar funding failed', {
+    logger.error({
       destination,
       errorCode: e instanceof StellarFundingError ? e.code : 'UNKNOWN',
       errorMessage: err?.message ?? 'Unknown error',
       horizonDetails: extractResultCodes(e),
-    })
+    }, 'Stellar funding failed')
 
     return {
       status: 'failed',
@@ -544,11 +545,11 @@ async function isFundingWalletLowBalance(params: {
     const threshold = xlmToStroops(thresholdXlm)
     return balance < threshold
   } catch (e) {
-    console.warn('Funding wallet balance check failed', {
+    logger.warn({
       fundingPublicKey,
       horizonError: extractResultCodes(e),
       impact: 'lowBalance flag will be false',
-    })
+    }, 'Funding wallet balance check failed')
     return false
   }
 }
@@ -637,11 +638,11 @@ export async function fundNewWalletWithSponsoredReserves(
 
     const result = await server.submitTransaction(tx)
 
-    console.info('Account funded with sponsored reserves', {
+    logger.info({
       destination,
       txHash: result.hash,
       sponsor: fundingKeypair.publicKey(),
-    })
+    }, 'Account funded with sponsored reserves')
 
     const lowBalance = await isFundingWalletLowBalance({
       server,
@@ -657,12 +658,12 @@ export async function fundNewWalletWithSponsoredReserves(
     }
   } catch (e) {
     const err = e as Error
-    console.error('Sponsored reserve funding failed', {
+    logger.error({
       destination,
       errorCode: e instanceof StellarFundingError ? e.code : 'UNKNOWN',
       errorMessage: err?.message ?? 'Unknown error',
       horizonDetails: extractResultCodes(e),
-    })
+    }, 'Sponsored reserve funding failed')
 
     return {
       status: 'failed',
@@ -716,11 +717,11 @@ export async function submitFeeBumpTransaction(
     // Submit to network
     const result = await server.submitTransaction(feeBumpTx)
 
-    console.info('Fee-bump transaction submitted', {
+    logger.info({
       innerTxHash: innerTx.hash().toString('hex'),
       feeBumpTxHash: result.hash,
       feeCharged: (result as any).fee_charged,
-    })
+    }, 'Fee-bump transaction submitted')
 
     return {
       status: 'success',
@@ -728,11 +729,11 @@ export async function submitFeeBumpTransaction(
     }
   } catch (e) {
     const err = e as Error
-    console.error('Fee-bump transaction failed', {
+    logger.error({
       errorCode: e instanceof StellarFundingError ? e.code : 'UNKNOWN',
       errorMessage: err?.message ?? 'Unknown error',
       horizonDetails: extractResultCodes(e),
-    })
+    }, 'Fee-bump transaction failed')
 
     return {
       status: 'failed',

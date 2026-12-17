@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { verifyAuthToken } from "@/lib/auth";
@@ -340,7 +341,7 @@ export async function POST(request: NextRequest) {
         },
       });
     } catch (error: any) {
-      console.error("Off-ramp initiation failed:", error);
+      logError(error, { context: "Off-ramp initiation failed:" });
       return NextResponse.json(
         { error: error.message || "Withdrawal provider error" },
         { status: 500 },

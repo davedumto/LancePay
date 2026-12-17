@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { logger } from '@/lib/logger'
 
 const { feeStats } = vi.hoisted(() => ({ feeStats: vi.fn() }))
 
@@ -25,8 +26,8 @@ const normalStats = {
 beforeEach(() => {
   clearFeeCache()
   feeStats.mockReset()
-  vi.spyOn(console, 'warn').mockImplementation(() => {})
-  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(logger, 'warn').mockImplementation(() => {})
+  vi.spyOn(logger, 'error').mockImplementation(() => {})
 })
 
 describe('fee estimation', () => {
@@ -50,9 +51,9 @@ describe('fee estimation', () => {
       cached: true,
       cap_active: true,
     })
-    expect(console.warn).toHaveBeenCalledWith(
-      'Dynamic Stellar fee clamped to configured maximum',
+    expect(logger.warn).toHaveBeenCalledWith(
       { calculatedFee: 750, maxFee: 200 },
+      'Dynamic Stellar fee clamped to configured maximum',
     )
   })
 

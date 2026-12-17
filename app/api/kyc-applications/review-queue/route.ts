@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
@@ -124,7 +125,7 @@ export async function GET(request: NextRequest) {
       slaWindowMs: KYC_REVIEW_SLA_WINDOW_MS,
     })
   } catch (error) {
-    console.error('GET /api/kyc-applications/review-queue error:', error)
+    logError(error, { context: 'GET /api/kyc-applications/review-queue error:' })
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 })
   }
 }

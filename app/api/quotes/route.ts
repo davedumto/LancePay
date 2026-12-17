@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
@@ -98,7 +99,7 @@ export async function GET(request: NextRequest) {
       },
     })
   } catch (error) {
-    console.error('GET /api/quotes error:', error)
+    logError(error, { context: 'GET /api/quotes error:' })
     return NextResponse.json({ error: 'Failed to retrieve quotes' }, { status: 500 })
   }
 }
@@ -280,7 +281,7 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     )
   } catch (error) {
-    console.error('POST /api/quotes error:', error)
+    logError(error, { context: 'POST /api/quotes error:' })
     return NextResponse.json({ error: 'Failed to create quote' }, { status: 500 })
   }
 }

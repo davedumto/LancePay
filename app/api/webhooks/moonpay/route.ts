@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
         getToleranceSeconds(),
       )
     ) {
-      console.warn("MoonPay webhook: invalid signature");
+      logger.warn("MoonPay webhook: invalid signature");
       return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
     }
 
