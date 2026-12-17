@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
@@ -109,7 +110,7 @@ export async function POST(request: NextRequest) {
     currency: invoice.currency,
     dueDate: invoice.dueDate ? invoice.dueDate.toLocaleDateString() : null,
     paymentLink: invoice.paymentLink,
-  }).catch((err) => console.error('sendInvoiceToClient failed', err))
+  }).catch((err) => logError(err, { context: 'sendInvoiceToClient failed' }))
 
   return NextResponse.json(
     {

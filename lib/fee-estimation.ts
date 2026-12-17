@@ -1,3 +1,4 @@
+import { logger, logError } from "@/lib/logger";
 import { getHorizonServer, withHorizonReadRetry } from "./horizon-client";
 import { getServerEnv } from "./server-env";
 
@@ -62,10 +63,10 @@ function calculateFee(stats: FeeStats): { fee: string; capActive: boolean } {
   const maxFee = getServerEnv().maxFee;
   const capActive = calculatedFee > maxFee;
   if (capActive) {
-    console.warn("Dynamic Stellar fee clamped to configured maximum", {
+    logger.warn({
       calculatedFee,
       maxFee,
-    });
+    }, "Dynamic Stellar fee clamped to configured maximum");
   }
 
   return { fee: Math.min(calculatedFee, maxFee).toString(), capActive };
@@ -101,7 +102,7 @@ export async function getDynamicFee(): Promise<string> {
 
     return result.fee;
   } catch (error) {
-    console.error("Error fetching fee stats, using default:", error);
+    logError(error, { context: "Error fetching fee stats, using default:" });
     // Fallback to default fee on error
     return FEE_CONFIG.DEFAULT_FEE;
   }

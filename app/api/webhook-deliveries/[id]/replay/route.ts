@@ -1,3 +1,4 @@
+import { logger, logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import {
@@ -187,7 +188,7 @@ export async function POST(
         })
       } catch (emailError) {
         // Log but don't fail the request if email sending fails
-        console.error('Failed to send webhook disabled email:', emailError)
+        logger.error({ detail: emailError }, 'Failed to send webhook disabled email:')
       }
     }
 
@@ -217,7 +218,7 @@ export async function POST(
       { status: 200 },
     )
   } catch (error) {
-    console.error('Webhook delivery replay error:', error)
+    logError(error, { context: 'Webhook delivery replay error:' })
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 },

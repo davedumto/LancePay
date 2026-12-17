@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { logger } from '@/lib/logger'
 import {
   MAX_TRANSACTION_HISTORY_RECORDS,
   fetchFullTransactionHistory,
@@ -148,7 +149,7 @@ describe('fetchFullTransactionHistory', () => {
       record('2024-03-10T12:00:00Z', i),
     )
     mockPayments([bigPage])
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
 
     const result = await fetchFullTransactionHistory(PUBLIC_KEY)
 
@@ -160,7 +161,7 @@ describe('fetchFullTransactionHistory', () => {
     vi.spyOn(server, 'payments').mockImplementation(() => {
       throw new Error('horizon down')
     })
-    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined)
 
     await expect(fetchFullTransactionHistory(PUBLIC_KEY)).resolves.toEqual([])
   })

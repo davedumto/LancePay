@@ -1,5 +1,6 @@
 'use client'
 
+import { logError } from "@/lib/logger";
 import { usePrivy } from '@privy-io/react-auth'
 import { useState, useEffect, use } from 'react'
 import { Copy, ExternalLink, FileDown, XCircle } from 'lucide-react'
@@ -71,7 +72,7 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
       document.body.removeChild(a)
       window.URL.revokeObjectURL(url)
     } catch (error) {
-      console.error('PDF download failed:', error)
+      logError(error, { context: 'PDF download failed:' })
       alert('Failed to download PDF')
     } finally {
       setIsDownloading(false)

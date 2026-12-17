@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { logger } from '@/lib/logger'
 import {
   decrypt,
   DecryptionError,
@@ -120,7 +121,7 @@ describe('lib/crypto', () => {
   it('uses a development fallback with a warning outside production', () => {
     delete process.env.ENCRYPTION_KEY
     process.env.NODE_ENV = 'development'
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
 
     const encrypted = encrypt('dev-secret')
     expect(encrypted.startsWith('v2:')).toBe(true)

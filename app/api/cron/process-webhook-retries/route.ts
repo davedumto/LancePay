@@ -1,3 +1,4 @@
+import { logger, logError } from "@/lib/logger";
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { sendWebhookDisabledEmail } from '@/lib/email'
@@ -139,7 +140,7 @@ export async function GET(request: Request) {
               autoDisabled: true,
             })
           } catch (emailError) {
-            console.error('Failed to send webhook disabled email:', emailError)
+            logger.error({ detail: emailError }, 'Failed to send webhook disabled email:')
           }
         }
       }
@@ -149,7 +150,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ attempted, delivered, deadLettered, disabled, batches })
   } catch (error) {
-    console.error('Fatal error processing webhook retries:', error)
+    logError(error, { context: 'Fatal error processing webhook retries:' })
     return NextResponse.json(
       { error: 'Internal server error processing webhook retries' },
       { status: 500 },

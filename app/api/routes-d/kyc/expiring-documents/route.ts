@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyAuthToken } from '@/lib/auth'
 import { prisma } from '@/lib/db'
@@ -210,7 +211,7 @@ export async function GET(request: NextRequest) {
       generatedAt: now,
     })
   } catch (error) {
-    console.error('Error in GET /api/routes-d/kyc/expiring-documents:', error)
+    logError(error, { context: 'Error in GET /api/routes-d/kyc/expiring-documents:' })
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

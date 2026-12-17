@@ -160,6 +160,18 @@ const styles = StyleSheet.create({
   }
 })
 
+interface InvoiceLineItemData {
+  description: string
+  quantity?: string | number
+  unitPrice?: string | number
+  amount: string | number
+}
+
+interface InvoiceTaxLineData {
+  label: string
+  amount: string | number
+}
+
 interface InvoiceData {
   invoiceNumber: string
   freelancerName: string
@@ -167,13 +179,35 @@ interface InvoiceData {
   clientName: string
   clientEmail: string
   description: string
-  amount: number
+  amount: string | number
   currency: string
   status: string
   dueDate?: string | null
   createdAt: string
   paidAt?: string | null
   paymentLink: string
+  lineItems?: InvoiceLineItemData[]
+  taxLines?: InvoiceTaxLineData[]
+}
+
+/**
+ * Formats a Decimal string or number using Intl.NumberFormat for the invoice currency,
+ * preserving arbitrary-precision Decimal strings without float conversion loss.
+ */
+export function formatPdfCurrency(amount: string | number, currency: string): string {
+  const normalizedCurrency = (currency || 'USD').toUpperCase()
+  const raw = typeof amount === 'number' ? String(amount) : amount.trim()
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: normalizedCurrency,
+      currencyDisplay: 'narrowSymbol',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(raw as unknown as number)
+  } catch {
+    return `${raw} ${normalizedCurrency}`
+  }
 }
 
 interface BrandingData {
@@ -255,12 +289,44 @@ export function InvoicePDF({ invoice, branding }: { invoice: InvoiceData, brandi
           <Text style={styles.description}>{invoice.description}</Text>
         </View>
 
+        {/* Line Items & Tax Lines */}
+        {invoice.lineItems && invoice.lineItems.length > 0 && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Line Items</Text>
+            {invoice.lineItems.map((item, idx) => (
+              <View key={idx} style={styles.row}>
+                <Text style={styles.label}>
+                  {item.description}
+                  {item.quantity !== undefined ? ` (x${item.quantity})` : ''}
+                </Text>
+                <Text style={styles.value}>
+                  {formatPdfCurrency(item.amount, invoice.currency)}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {invoice.taxLines && invoice.taxLines.length > 0 && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Taxes</Text>
+            {invoice.taxLines.map((tax, idx) => (
+              <View key={idx} style={styles.row}>
+                <Text style={styles.label}>{tax.label}</Text>
+                <Text style={styles.value}>
+                  {formatPdfCurrency(tax.amount, invoice.currency)}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
+
         {/* Amount */}
         <View style={styles.amountSection}>
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Total Amount</Text>
             <Text style={styles.totalAmount}>
-              ${invoice.amount.toFixed(2)} {invoice.currency}
+              {formatPdfCurrency(invoice.amount, invoice.currency)} {invoice.currency}
             </Text>
           </View>
           <View style={[styles.statusBadge, isPaid ? styles.statusPaid : styles.statusPending]}>
