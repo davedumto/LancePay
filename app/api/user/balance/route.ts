@@ -110,6 +110,8 @@ export async function GET(request: NextRequest) {
       usd: usdcAsset?.balance || '0',
       xlm: xlmAsset?.balance || '0',
       address: user.wallet.address,
+      funded: balances.length > 0,
+      walletStatus: balances.length === 0 ? 'activating' : 'active',
       assets,
     })
   } catch (error) {

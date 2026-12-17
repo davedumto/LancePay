@@ -300,6 +300,37 @@ Looking for where to start? Check out issues labeled:
 
 ---
 
+## 🏷️ Issue Templates & Labels
+
+Issues use structured forms under `.github/ISSUE_TEMPLATE/` (blank issues are disabled; security reports go through [SECURITY.md](./SECURITY.md) / GitHub Security Advisories):
+
+- `bug` + `triage`: Bug reports (`bug_report.yml`)
+- `enhancement` + `triage`: Feature requests (`feature_request.yml`)
+- `engineering` + `triage`: Infrastructure, testing, and maintenance tasks (`engineering_task.yml`)
+
+---
+
+## 🔄 Dependency Update Policy (Dependabot)
+
+`.github/dependabot.yml` checks `npm` and `github-actions` on a **weekly** schedule (capped at 5 open PRs per ecosystem):
+- `next` (`next`, `eslint-config-next`) and `prisma` (`prisma`, `@prisma/*`) updates are grouped together.
+- Major version bumps for `react` and `react-dom` are ignored so breaking framework migrations are handled manually.
+- All Dependabot PRs must pass CI before merging.
+
+---
+
+## 📊 Test Coverage
+
+Run Vitest with the `v8` coverage provider locally:
+
+```bash
+npm run test:coverage
+```
+
+Coverage includes `lib/**/*.ts` and the money-moving API routes (`app/api/withdrawals/**`, `app/api/webhooks/**`, `app/api/invoices/**`) and enforces minimum thresholds configured in `vitest.config.ts`. CI uploads the `coverage/` report as a workflow artifact.
+
+---
+
 ## 🙏 Thank You!
 
 Every contribution, no matter how small, helps make LancePay better for Nigerian freelancers. We appreciate your time and effort!
