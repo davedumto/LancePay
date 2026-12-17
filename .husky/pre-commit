@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+if [ -n "$CI" ]; then
+  exit 0
+fi
+
+npx lint-staged
+
+STAGED_SOURCE=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(ts|tsx|js|jsx)$' || true)
+if [ -n "$STAGED_SOURCE" ]; then
+  npx vitest related --run --passWithNoTests --testTimeout=10000 $STAGED_SOURCE
+fi
