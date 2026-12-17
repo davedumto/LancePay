@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db'
 import { verifyAuthTokenForProvisioning } from '@/lib/auth'
 import { getAccountBalance } from '@/lib/stellar'
 import { resolveAssetMetadata } from '@/lib/assets'
-import { getAssetPrices } from '@/lib/pricing'
+import { getAssetPrices, unpricedAsset } from '@/lib/pricing'
 import { logger } from '@/lib/logger'
 
 export async function GET(request: NextRequest) {
@@ -52,10 +52,9 @@ export async function GET(request: NextRequest) {
       const code = b.asset_code || 'XLM';
       const issuer = b.asset_issuer;
       const metadata = resolveAssetMetadata(code, issuer);
-      // Use price from batch result, default to 0 if missing
-      const priceData = prices[code] || { price: 0, currency: 'USD' };
-      const balanceVal = parseFloat(b.balance);
-      const value = balanceVal * priceData.price;
+      // An asset without a price has no value to report; null is not zero.
+      const priceData = prices[code] ?? unpricedAsset();
+      const value = priceData.price === null ? null : parseFloat(b.balance) * priceData.price;
 
       return {
         code,
@@ -63,11 +62,16 @@ export async function GET(request: NextRequest) {
         balance: b.balance,
         value,
         price: priceData.price,
+        priceSource: priceData.source,
+        unpriced: priceData.unpriced,
+        isEstimate: priceData.isEstimate,
         metadata
       };
     });
 
-    const totalValue = assets.reduce((acc, curr) => acc + curr.value, 0);
+    // Unpriced assets are left out of the total and listed in unpricedAssets.
+    const totalValue = assets.reduce((acc, curr) => acc + (curr.value ?? 0), 0);
+    const held = assets.filter((asset) => parseFloat(asset.balance) > 0);
 
     // Legacy support for older clients/components if needed during migration
     // We can remove this once frontend is fully updated, but it helps prevent immediate crashes
@@ -110,6 +114,9 @@ export async function GET(request: NextRequest) {
       usd: usdcAsset?.balance || '0',
       xlm: xlmAsset?.balance || '0',
       address: user.wallet.address,
+      totalValue,
+      totalValueIsEstimate: held.some((asset) => asset.isEstimate),
+      unpricedAssets: held.filter((asset) => asset.unpriced).map((asset) => asset.code),
       assets,
     })
   } catch (error) {

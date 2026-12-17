@@ -27,7 +27,8 @@ interface Asset {
   code: string;
   issuer?: string;
   balance: string;
-  value: number;
+  value: number | null;
+  isEstimate?: boolean;
   metadata: AssetMetadata;
 }
 

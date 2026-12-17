@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyAuthToken } from '@/lib/auth'
 import { prisma } from '@/lib/db'
+import { DELETED_WALLET_PREFIX } from '@/lib/account-anonymization'
 import { logger } from '@/lib/logger'
 import { getAccountBalance } from '@/lib/stellar'
 
@@ -56,6 +57,8 @@ export async function GET(request: NextRequest) {
     }
 
     const wallets = await prisma.wallet.findMany({
+      // Wallets of anonymized users no longer hold an on-chain address.
+      where: { NOT: { address: { startsWith: DELETED_WALLET_PREFIX } } },
       select: {
         id: true,
         address: true,

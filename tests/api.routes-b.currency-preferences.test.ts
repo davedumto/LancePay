@@ -58,6 +58,13 @@ describe('GET /api/routes-b/currency-preferences', () => {
   })
 })
 
+it('GET reports Africa/Lagos for a Nigerian account with no timezone', async () => {
+  verifyAuthToken.mockResolvedValue({ userId: 'u1' })
+  userFindUnique.mockResolvedValue({ id: 'user-1', timezone: null, homeCurrency: 'NGN', kycApplication: null })
+  const { GET } = await import('@/app/api/routes-b/currency-preferences/route')
+  expect((await (await GET(req())).json()).timezone).toBe('Africa/Lagos')
+})
+
 describe('PATCH /api/routes-b/currency-preferences', () => {
   beforeEach(() => vi.clearAllMocks())
 
@@ -90,6 +97,16 @@ describe('PATCH /api/routes-b/currency-preferences', () => {
     const { PATCH } = await import('@/app/api/routes-b/currency-preferences/route')
     const res = await PATCH(req('tok', 'PATCH', { displayCurrency: 'INVALID' }))
     expect(res.status).toBe(400)
+  })
+
+  it.each(['Africa/Lagoss', 'PST8', '+01:00'])('rejects the unknown timezone %s', async (timezone) => {
+    verifyAuthToken.mockResolvedValue({ userId: 'u1' })
+    userFindUnique.mockResolvedValue({ id: 'user-1' })
+    const { PATCH } = await import('@/app/api/routes-b/currency-preferences/route')
+    const res = await PATCH(req('tok', 'PATCH', { timezone }))
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain('Unknown timezone')
+    expect(userUpdate).not.toHaveBeenCalled()
   })
 
   it('updates timezone successfully', async () => {
