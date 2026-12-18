@@ -260,6 +260,13 @@ Available scripts:
   ```bash
   npx tsx scripts/verify-moonpay-webhook.ts
   ```
+- **`scripts/route-audit.mjs`**: Inventories every `app/api/**/route.ts` for auth helpers, rate limiting and input validation, sorted by risk (money-moving write routes first). Use it to prioritize hardening work.
+  ```bash
+  npm run audit:routes          # table
+  node scripts/route-audit.mjs --json   # machine-readable for trend tracking
+  ```
+- **`scripts/check-route-tests.mjs`**: Fails when a PR adds a route handler without a colocated `*.test.ts(x)`; `// route-test-exempt: <reason>` opts out. Runs automatically in CI.
+- **`scripts/check-licenses.mjs`** / **`scripts/check-unused-deps.mjs`**: Dependency review checks (see below).
 
 ---
 
@@ -330,6 +337,16 @@ Issues use structured forms under `.github/ISSUE_TEMPLATE/` (blank issues are di
 - `next` (`next`, `eslint-config-next`) and `prisma` (`prisma`, `@prisma/*`) updates are grouped together.
 - Major version bumps for `react` and `react-dom` are ignored so breaking framework migrations are handled manually.
 - All Dependabot PRs must pass CI before merging.
+
+### Dependency review policy
+
+Every PR is checked by the `dependency-review` CI job:
+
+- **Lockfile integrity** — `npm ci` fails when `package.json` and `package-lock.json` disagree; always commit the updated lockfile (`npm install` / `npm uninstall`), never hand-edit either file.
+- **License policy** — `scripts/check-licenses.mjs` fails on copyleft/restricted SPDX licenses (GPL/AGPL/LGPL/SSPL/CC-BY-NC/UNLICENSED families). Legitimate exceptions (e.g. dynamically-linked `sharp` libvips binaries, transitive `rpc-websockets`) live in `scripts/license-allowlist.json` with a written reason and wildcard support (`name-*`).
+- **Unused dependencies** — `scripts/check-unused-deps.mjs` reports declared packages never imported (npm-script binaries and root config plugins count as used). It is report-only in CI; before adding a dependency, verify it is actually imported, and remove packages that are not — unused deps are supply-chain surface.
+- **Vulnerability audit** — `npm audit --audit-level=high` runs informationally in CI; `npm run audit` (moderate) is the manual gate. Do not add new high-severity advisories without a documented mitigation.
+- Prefer versions published at least 7 days ago; avoid floating ranges (`latest`, `*`).
 
 ---
 
