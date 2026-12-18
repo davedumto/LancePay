@@ -6,7 +6,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 // In-memory store
 // ---------------------------------------------------------------------------
 
-interface UserRow { id: string; privyId: string; timezone: string | null }
+interface UserRow { id: string; privyId: string; timezone: string | null; homeCurrency?: string }
 interface ManualPaymentRow {
   id: string; invoiceUserId: string; invoiceId: string
   amountPaid: Decimal; currency: string; status: string
@@ -102,7 +102,7 @@ vi.mock('@/lib/db', () => ({
 }))
 
 vi.mock('@/lib/auth', () => ({ verifyAuthToken: vi.fn() }))
-vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }))
+vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn() } }))
 vi.mock('@/lib/audit', () => ({
   logAuditEvent: vi.fn(),
   extractRequestMetadata: vi.fn(() => ({})),
@@ -213,6 +213,26 @@ describe('POST /api/manual-payments/[id]/reconcile', () => {
     expect(res.status).toBe(422)
     const json = await res.json()
     expect(json.code).toBe('DATE_OUTSIDE_TOLERANCE')
+  })
+
+  // 00:30 on the 16th in Lagos, still the 15th in UTC. The bank line is dated the 16th.
+  it.each([
+    ['Africa/Lagos', 200],
+    [null, 200], // Nigerian account with no timezone
+    ['UTC', 422],
+    ['Africa/Lagoss', 422], // unknown zone, compared in UTC
+  ])('uses the calendar day of timezone %s near midnight', async (timezone, status) => {
+    vi.stubEnv('MANUAL_PAYMENT_RECONCILE_DATE_TOLERANCE_DAYS', '0')
+    seed({
+      user: { timezone, homeCurrency: 'NGN' },
+      payment: { createdAt: new Date('2026-01-15T23:30:00Z') },
+      bankLine: { transactionDate: new Date('2026-01-16T00:00:00Z') },
+    })
+    const res = await POST(postReq('pay-1', { bankStatementLineId: 'line-1' }), {
+      params: Promise.resolve({ id: 'pay-1' }),
+    })
+    vi.unstubAllEnvs()
+    expect(res.status).toBe(status)
   })
 
   it('rejects currency mismatch', async () => {

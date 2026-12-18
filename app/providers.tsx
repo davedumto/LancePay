@@ -1,5 +1,6 @@
 "use client";
 
+import { logger } from "@/lib/logger";
 import { PrivyProvider } from "@privy-io/react-auth";
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -11,9 +12,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   // If Privy is not configured, render children without PrivyProvider
   if (!isPrivyConfigured) {
-    console.warn(
-      "⚠️ Privy not configured. Use /login-mock for demo mode or setup Privy at dashboard.privy.io",
-    );
+    logger.warn("⚠️ Privy not configured. Use /login-mock for demo mode or setup Privy at dashboard.privy.io",);
     return <>{children}</>;
   }
 

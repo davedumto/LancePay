@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { verifyAuthToken } from "@/lib/auth";
@@ -76,7 +77,7 @@ export async function DELETE(request: NextRequest, { params }: any) {
       { status: 200 },
     );
   } catch (error) {
-    console.error("DELETE /api/anchor-sessions/[id] error:", error);
+    logError(error, { context: "DELETE /api/anchor-sessions/[id] error:" });
     return NextResponse.json(
       {
         error: "Internal Server Error",

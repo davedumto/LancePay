@@ -4,7 +4,11 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  // Runtime queries: Neon *pooled* connection string (PgBouncer, `-pooler` host).
+  url       = env("DATABASE_URL")
+  // Migrations / introspection: Neon *direct* connection string. PgBouncer's
+  // transaction mode cannot run Prisma Migrate, so it must bypass the pooler.
+  directUrl = env("DIRECT_URL")
 }
 
 model User {
@@ -22,6 +26,7 @@ model User {
   backupCodes                       String[]                           @default([])
   twoFactorEnabled                  Boolean                            @default(false)
   twoFactorSecret                   String?
+  lastTotpStep                      Int?
   taxPercentage                     Float                              @default(0)
   teamSeatLimit                     Int                                @default(5)
   timezone                          String?
@@ -80,6 +85,8 @@ model User {
   structuringFlagsDismissed         StructuringFlag[]                  @relation("StructuringFlagDismisser")
   structuringFlagsEscalated         StructuringFlag[]                  @relation("StructuringFlagEscalator")
   withdrawalTransactions            WithdrawalTransaction[]
+  withdrawalBalance                 UserWithdrawalBalance?
+  withdrawalLedgerAudits            WithdrawalLedgerAudit[]
   anchorSessions                    AnchorSession[]
   expenses                          Expense[]
   subscriptions                     Subscription[]
@@ -126,6 +133,7 @@ model User {
   bankStatementLines                BankStatementLine[]
   manualPaymentsReconciled          ManualPayment[]                    @relation("ManualPaymentReconciler")
   invoiceFxLocks                    InvoiceFxLock[]
+  pushSubscriptions                 PushSubscription[]
 }
 
 model KycApplication {
@@ -813,7 +821,10 @@ model AuditEvent {
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   actor   User?   @relation(fields: [actorId], references: [id])
 
-  @@index([invoiceId])
+  // Per-invoice audit reads order by createdAt; the composite index supplies
+  // that order directly. The actor index backs the admin activity timeline.
+  @@index([invoiceId, createdAt])
+  @@index([actorId])
   @@index([eventType])
   @@index([createdAt])
 }
@@ -1459,17 +1470,6 @@ model UserSession {
   revokedAt    DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
-  id          String    @id @default(uuid())
-  userId      String
-  deviceLabel String?   @db.VarChar(100)
-  userAgent   String?   @db.VarChar(500)
-  ipAddress   String?   @db.VarChar(45)
-  tokenHint   String?   @db.VarChar(12)
-  issuedAt    DateTime  @default(now())
-  lastSeenAt  DateTime  @default(now())
-  revokedAt   DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -2359,3 +2359,40 @@ model SdkBundle {
   @@index([expiresAt])
 }
 
+
+model UserWithdrawalBalance {
+  userId        String   @id
+  availableUsdc Decimal  @db.Decimal(18, 7)
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model WithdrawalLedgerAudit {
+  id              String   @id @default(uuid())
+  userId          String
+  ledgerAvailable Decimal  @db.Decimal(18, 7)
+  onChainUsdc     Decimal  @db.Decimal(18, 7)
+  drift           Decimal  @db.Decimal(18, 7)
+  createdAt       DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    String
+  endpoint  String   @unique @db.VarChar(1024)
+  p256dh    String   @db.VarChar(255)
+  auth      String   @db.VarChar(255)
+  userAgent String?  @db.VarChar(500)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}

@@ -36,6 +36,7 @@ git checkout -b refactor-payment-flow
 ```
 
 **Branch Naming Convention:**
+
 - `feat-` for new features
 - `fix-` for bug fixes
 - `docs-` for documentation changes
@@ -60,6 +61,7 @@ git commit -m "feat: add NGN currency converter to dashboard"
 ```
 
 **Commit Message Format:**
+
 ```
 <type>: <description>
 
@@ -67,6 +69,7 @@ git commit -m "feat: add NGN currency converter to dashboard"
 ```
 
 **Types:**
+
 - `feat:` New feature
 - `fix:` Bug fix
 - `docs:` Documentation changes
@@ -75,6 +78,7 @@ git commit -m "feat: add NGN currency converter to dashboard"
 - `test:` Adding or updating tests
 
 **Examples:**
+
 ```bash
 git commit -m "feat: add Yellow Card withdrawal integration"
 git commit -m "fix: resolve invoice PDF generation error"
@@ -88,6 +92,7 @@ git push origin YOUR_BRANCH_NAME
 ```
 
 For example:
+
 ```bash
 git push origin feat-add-currency-converter
 ```
@@ -107,6 +112,16 @@ git push origin feat-add-currency-converter
 
 ---
 
+## 🧪 Test File Location Rules
+
+Vitest is configured to run tests matching the following include patterns (`vitest.config.ts`):
+
+- `tests/**/*.test.ts`: Integration, end-to-end, and cross-cutting test suites.
+- `app/**/__tests__/**/*.test.ts` & `app/**/*.test.ts`: Next.js App Router route and component tests.
+- `lib/**/*.test.ts`: Core utility and library unit tests.
+
+All new and existing unit/integration tests must reside within one of these paths (`tests/`, `app/`, or `lib/`) using the `.test.ts` naming convention. Test files placed outside these configured globs are not executed by the CI test runner and will fail the repository test guard check.
+
 ## 🔍 Pull Request Guidelines
 
 ### Before Submitting
@@ -121,9 +136,11 @@ git push origin feat-add-currency-converter
 
 ```markdown
 ## Description
+
 Brief description of what this PR does
 
 ## Type of Change
+
 - [ ] New feature
 - [ ] Bug fix
 - [ ] Documentation update
@@ -131,12 +148,15 @@ Brief description of what this PR does
 - [ ] Other (please describe)
 
 ## Related Issue
+
 Closes #(issue number)
 
 ## How Has This Been Tested?
+
 Describe how you tested your changes
 
 ## Screenshots (if applicable)
+
 Add screenshots for UI changes
 ```
 
@@ -145,15 +165,20 @@ Add screenshots for UI changes
 ## 🛠️ Development Setup
 
 ### Prerequisites
-- Node.js 18+
+
+- Node.js 20+ (see `engines` in package.json)
+- npm 10+ — this repo is **npm-only**: `packageManager` is pinned and CI
+  installs with `npm ci`. Do not commit `pnpm-lock.yaml`, `yarn.lock` or
+  `bun.lock*`; a CI check rejects them. If you use corepack,
+  `corepack enable` will pick up the pinned npm automatically.
 - PostgreSQL (or Neon account)
 - Git
 
 ### Installation
 
 ```bash
-# Install dependencies
-npm install
+# Install dependencies (use npm ci for a CI-identical install)
+npm ci
 
 # Set up environment variables
 cp .env.example .env.local
@@ -209,6 +234,35 @@ See [CODE_STYLE.md](./docs/CODE_STYLE.md) for full guidelines.
 
 ---
 
+## 🛠️ Verification & Helper Scripts (`scripts/`)
+
+Standalone test, verification, and simulation scripts are located in the `scripts/` directory (excluded from Next.js type check and ESLint). Never place ad-hoc test scripts or scratch files in the repository root.
+
+Available scripts:
+
+- **`scripts/test-fee-quote.js`**: Simulates fee quotes, breakdown calculations (on-ramp, network, off-ramp), and effective NGN exchange rate math across tiers.
+  ```bash
+  node scripts/test-fee-quote.js
+  ```
+- **`scripts/test-p-and-l.js`**: Simulates profit-and-loss calculations, platform fees (0.5%), withdrawal fees (0.5%), and net earnings across typical and edge-case monthly volumes.
+  ```bash
+  node scripts/test-p-and-l.js
+  ```
+- **`scripts/test-path-payments.ts`**: Validates Stellar path payment strict-receive quotes and function signatures for multi-asset conversions.
+  ```bash
+  npx tsx scripts/test-path-payments.ts
+  ```
+- **`scripts/test-sponsored-reserves.ts`**: Validates Stellar sponsored reserves and fee-bump transaction structures for gasless onboarding.
+  ```bash
+  npx tsx scripts/test-sponsored-reserves.ts
+  ```
+- **`scripts/verify-moonpay-webhook.ts`**: Validates MoonPay HMAC signature verification and timestamp tamper resistance.
+  ```bash
+  npx tsx scripts/verify-moonpay-webhook.ts
+  ```
+
+---
+
 ## 🐛 Reporting Bugs
 
 Found a bug? Please create an issue with:
@@ -244,6 +298,7 @@ Have an idea? Create an issue with:
 ## 🎯 Good First Issues
 
 Looking for where to start? Check out issues labeled:
+
 - `good first issue` — Perfect for newcomers
 - `help wanted` — We need community help
 - `documentation` — Improve our docs
@@ -256,6 +311,37 @@ Looking for where to start? Check out issues labeled:
 - Focus on constructive feedback
 - Help others learn and grow
 - Keep discussions professional
+
+---
+
+## 🏷️ Issue Templates & Labels
+
+Issues use structured forms under `.github/ISSUE_TEMPLATE/` (blank issues are disabled; security reports go through [SECURITY.md](./SECURITY.md) / GitHub Security Advisories):
+
+- `bug` + `triage`: Bug reports (`bug_report.yml`)
+- `enhancement` + `triage`: Feature requests (`feature_request.yml`)
+- `engineering` + `triage`: Infrastructure, testing, and maintenance tasks (`engineering_task.yml`)
+
+---
+
+## 🔄 Dependency Update Policy (Dependabot)
+
+`.github/dependabot.yml` checks `npm` and `github-actions` on a **weekly** schedule (capped at 5 open PRs per ecosystem):
+- `next` (`next`, `eslint-config-next`) and `prisma` (`prisma`, `@prisma/*`) updates are grouped together.
+- Major version bumps for `react` and `react-dom` are ignored so breaking framework migrations are handled manually.
+- All Dependabot PRs must pass CI before merging.
+
+---
+
+## 📊 Test Coverage
+
+Run Vitest with the `v8` coverage provider locally:
+
+```bash
+npm run test:coverage
+```
+
+Coverage includes `lib/**/*.ts` and the money-moving API routes (`app/api/withdrawals/**`, `app/api/webhooks/**`, `app/api/invoices/**`) and enforces minimum thresholds configured in `vitest.config.ts`. CI uploads the `coverage/` report as a workflow artifact.
 
 ---
 

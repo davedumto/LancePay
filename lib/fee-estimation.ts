@@ -1,4 +1,13 @@
-import { server } from "./stellar";
+import { logger, logError } from "@/lib/logger";
+import { getHorizonServer, withHorizonReadRetry } from "./horizon-client";
+import { getServerEnv } from "./server-env";
+
+/**
+ * Stellar fee strategy: use Horizon's accepted-fee mode with a 1.5x safety
+ * margin, cache it briefly, and fall back to 100 stroops if Horizon is down.
+ * STELLAR_MAX_FEE sets the maximum, which is reported when it clamps a surge fee.
+ */
+const server = getHorizonServer(getServerEnv().horizonUrl);
 
 /**
  * Fee estimation configuration
@@ -6,7 +15,6 @@ import { server } from "./stellar";
 const FEE_CONFIG = {
   DEFAULT_FEE: "100", // stroops - fallback fee
   MULTIPLIER: 1.5, // Safety multiplier for mode fee
-  MAX_FEE: 10000, // stroops - Maximum fee cap
   CACHE_TTL: 30000, // 30 seconds in milliseconds
 };
 
@@ -15,6 +23,7 @@ const FEE_CONFIG = {
  */
 let cachedFeeStats: {
   fee: string;
+  capActive: boolean;
   timestamp: number;
 } | null = null;
 
@@ -34,14 +43,14 @@ interface FeeStats {
  * Fetch current fee stats from Horizon
  */
 async function fetchFeeStats(): Promise<FeeStats> {
-  const response = await server.feeStats();
+  const response = await withHorizonReadRetry(() => server.feeStats());
   return response as unknown as FeeStats;
 }
 
 /**
- * Calculate recommended fee with safety multiplier and cap
+ * Calculate recommended fee with safety multiplier and configurable cap.
  */
-function calculateFee(stats: FeeStats): string {
+function calculateFee(stats: FeeStats): { fee: string; capActive: boolean } {
   const modeFee = parseInt(stats.mode_accepted_fee, 10);
   const minFee = parseInt(stats.min_accepted_fee, 10);
 
@@ -51,10 +60,23 @@ function calculateFee(stats: FeeStats): string {
     minFee
   );
 
-  // Apply cap to prevent runaway costs
-  const cappedFee = Math.min(calculatedFee, FEE_CONFIG.MAX_FEE);
+  const maxFee = getServerEnv().maxFee;
+  const capActive = calculatedFee > maxFee;
+  if (capActive) {
+    logger.warn({
+      calculatedFee,
+      maxFee,
+    }, "Dynamic Stellar fee clamped to configured maximum");
+  }
 
-  return cappedFee.toString();
+  return { fee: Math.min(calculatedFee, maxFee).toString(), capActive };
+}
+
+function cacheFeeResult(
+  result: { fee: string; capActive: boolean },
+  timestamp: number,
+): void {
+  cachedFeeStats = { ...result, timestamp };
 }
 
 /**
@@ -74,17 +96,13 @@ export async function getDynamicFee(): Promise<string> {
   try {
     // Fetch fresh fee stats
     const stats = await fetchFeeStats();
-    const fee = calculateFee(stats);
+    const result = calculateFee(stats);
 
-    // Update cache
-    cachedFeeStats = {
-      fee,
-      timestamp: now,
-    };
+    cacheFeeResult(result, now);
 
-    return fee;
+    return result.fee;
   } catch (error) {
-    console.error("Error fetching fee stats, using default:", error);
+    logError(error, { context: "Error fetching fee stats, using default:" });
     // Fallback to default fee on error
     return FEE_CONFIG.DEFAULT_FEE;
   }
@@ -97,6 +115,7 @@ export async function getFeeStats(): Promise<{
   current_fee: string;
   stats: FeeStats | null;
   cached: boolean;
+  cap_active: boolean;
 }> {
   const now = Date.now();
   const cached =
@@ -108,23 +127,27 @@ export async function getFeeStats(): Promise<{
       current_fee: cachedFeeStats.fee,
       stats: null,
       cached: true,
+      cap_active: cachedFeeStats.capActive,
     };
   }
 
   try {
     const stats = await fetchFeeStats();
-    const fee = calculateFee(stats);
+    const result = calculateFee(stats);
+    cacheFeeResult(result, now);
 
     return {
-      current_fee: fee,
+      current_fee: result.fee,
       stats,
       cached: false,
+      cap_active: result.capActive,
     };
   } catch (error) {
     return {
       current_fee: FEE_CONFIG.DEFAULT_FEE,
       stats: null,
       cached: false,
+      cap_active: false,
     };
   }
 }

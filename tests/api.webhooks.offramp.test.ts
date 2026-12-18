@@ -137,8 +137,10 @@ describe('POST /api/webhooks/offramp', () => {
     }
   )
 
-  it('catches downstream exceptions, logs the error, and returns 500', async () => {
+  it('catches downstream exceptions, logs via logger instead of console, and returns 500', async () => {
     findFirst.mockRejectedValue(new Error('Database connection failed'))
+    const { logger } = await import('@/lib/logger')
+    const loggerSpy = vi.spyOn(logger, 'error').mockImplementation(() => {})
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const { POST } = await import('@/app/api/webhooks/offramp/route')
     const res = await POST(makeRequest({ reference: 'wd_1', status: 'completed' }))
@@ -146,11 +148,9 @@ describe('POST /api/webhooks/offramp', () => {
     expect(res.status).toBe(500)
     const body = await res.json()
     expect(body.error).toBe('Webhook processing error')
-    expect(consoleSpy).toHaveBeenCalledWith(
-      expect.stringContaining('Webhook processing failed for raw payload:'),
-      expect.any(String),
-      expect.any(Error)
-    )
+    expect(loggerSpy).toHaveBeenCalled()
+    expect(consoleSpy).not.toHaveBeenCalled()
+    loggerSpy.mockRestore()
     consoleSpy.mockRestore()
   })
 })
