@@ -260,6 +260,34 @@ Available scripts:
   ```bash
   npx tsx scripts/verify-moonpay-webhook.ts
   ```
+- **`scripts/check-user-scoped-queries.mjs`**: Static analysis that fails when a route handler reads or writes a user-scoped model (`Invoice`, `BankAccount`, `Transaction`, withdrawals, API keys, webhooks, …) without a `userId`/ownership filter. Findings must be fixed or explicitly allowlisted.
+  ```bash
+  node scripts/check-user-scoped-queries.mjs          # report findings
+  node scripts/check-user-scoped-queries.mjs --emit-allowlist   # regenerate allowlist
+  ```
+
+---
+
+## 🛡️ Data-Access Guardrails
+
+Two automated checks protect the data layer. Both run in CI via the test suite and must pass before merge.
+
+### Money-moving models are lib-only (`lancepay/money-models-lib-only`)
+
+Direct `prisma` access to money-moving models — `Transaction`, `WithdrawalTransaction`, `UserWithdrawalBalance`, `WithdrawalLedgerAudit` — is **forbidden in `app/` code** (route handlers, components). All reads and writes must go through service functions in `lib/` (e.g. `lib/withdrawal-ledger.ts`) so balance invariants, idempotency, and audit logging stay in one place.
+
+- The ESLint rule `lancepay/money-models-lib-only` (see `eslint-rules/money-models-lib-only.mjs`) reports violations as errors.
+- Existing violations are grandfathered in `eslint-rules/money-models-lib-only.allowlist.json`. **This list is a shrinking target**: remove entries as routes are migrated to lib services. Never add new entries — new money-moving logic belongs in `lib/` from the start.
+- Route handlers should only parse, authorize, and delegate to lib services.
+
+### User-scoped queries must filter by ownership
+
+Every prisma read/write on a user-scoped model inside `app/api/**/route.ts` must include a `userId`/ownership filter in its arguments, or carry an explicit exemption:
+
+- an inline `// user-scope-allow: <reason>` comment in the file, or
+- an entry in `tests/fixtures/user-scope-allowlist.json` (file + line + reason) for cases where ownership is enforced earlier in the handler (e.g. an initial scoped fetch, admin routes, webhook ingress authenticated by provider signature).
+
+The check is implemented by `scripts/check-user-scoped-queries.mjs` (TypeScript AST) and enforced by `tests/user-scoped-queries.test.ts`. It reports offending `file:line` pairs and fails on stale allowlist entries so the list cannot silently rot. When you fix a finding, delete its allowlist entry; when you add a genuinely unscoped query, add an allowlist entry **with a reviewed reason** — do not silence it.
 
 ---
 
