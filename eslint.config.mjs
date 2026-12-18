@@ -1,6 +1,7 @@
 import { dirname } from "path";
 import { fileURLToPath } from "url";
 import { FlatCompat } from "@eslint/eslintrc";
+import moneyModelsLibOnly from "./eslint-rules/money-models-lib-only.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -29,6 +30,20 @@ const eslintConfig = [
       "@typescript-eslint/no-unused-expressions": "warn",
       "@typescript-eslint/no-require-imports": "warn",
       "no-case-declarations": "warn",
+    },
+  },
+  {
+    files: ["app/**/*.{js,jsx,ts,tsx}"],
+    ignores: ["**/*.test.*"],
+    plugins: {
+      "lancepay": {
+        rules: {
+          "money-models-lib-only": moneyModelsLibOnly,
+        },
+      },
+    },
+    rules: {
+      "lancepay/money-models-lib-only": "error",
     },
   },
   {
