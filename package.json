@@ -48,7 +48,7 @@
     "lucide-react": "^0.469.0",
     "nanoid": "^6.0.2",
     "next": "^16.1.0",
-    "next-swagger-doc": "^0.4.1",
+    "next-swagger-doc": "^0.5.0",
     "pino": "^10.3.1",
     "qrcode": "^1.5.4",
     "react": "19.0.0",
