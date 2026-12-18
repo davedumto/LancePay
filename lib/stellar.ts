@@ -13,6 +13,7 @@ import {
 import { getDynamicFee } from "./fee-estimation";
 import { getHorizonServer, withHorizonReadRetry } from "./horizon-client";
 import { getServerEnv } from "./server-env";
+import type { TransactionSigner } from "./signer";
 
 /**
  * Stellar Network Configuration
@@ -1467,7 +1468,7 @@ function serializeForSourceAccount<T>(sourcePublicKey: string, fn: () => Promise
  * @throws StellarOperationError on invalid destination or after retries are exhausted
  */
 export async function submitMultisigPaymentWithRetry(
-  sourceSecretKey: string,
+  source: string | TransactionSigner,
   destinationAddress: string,
   amount: string,
   memo?: string,
@@ -1477,7 +1478,10 @@ export async function submitMultisigPaymentWithRetry(
 ): Promise<StellarPaymentResult> {
   const dest = validateDestination(destinationAddress);
 
-  const sourceKeypair = Keypair.fromSecret(sourceSecretKey);
+  // Accepts either a raw secret key (legacy callers) or a TransactionSigner
+  // (e.g. a KMS-backed signer for collective wallets) so key material does
+  // not have to enter the process for every proposal execution.
+  const sourceKeypair = typeof source === 'string' ? Keypair.fromSecret(source) : source;
   const sanitizedMemo = sanitizeStellarTextMemo(memo);
   if (sanitizedMemo.truncated) {
     logger.warn({ destinationAddress }, "Stellar memo truncated to 28 UTF-8 bytes");
@@ -1511,7 +1515,7 @@ export async function submitMultisigPaymentWithRetry(
         applyDestinationMemo(builder, dest, sanitizedMemo.text);
 
         const transaction = builder.build();
-        transaction.sign(sourceKeypair);
+        transaction.sign(sourceKeypair as Keypair);
 
         return await submitAndConfirm(transaction);
       } catch (err: unknown) {

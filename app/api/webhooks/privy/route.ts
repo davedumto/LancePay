@@ -4,6 +4,12 @@ import { fundNewWallet } from '@/lib/stellar-funding'
 import { sendAdminAlertEmail } from '@/lib/email'
 import { logger } from '@/lib/logger'
 import { verifyPrivyWebhookSignature } from '@/lib/privy-webhook-verify'
+import {
+  isPayloadTooLarge,
+  payloadTooLargeResponse,
+  readTextBody,
+  WEBHOOK_MAX_BODY_BYTES,
+} from '@/lib/request-body'
 
 type PrivyLinkedAccount = {
   type?: string
@@ -341,7 +347,13 @@ async function handleUserWalletCreated(event: PrivyEvent): Promise<void> {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.text()
+    let body: string
+    try {
+      body = await readTextBody(request, WEBHOOK_MAX_BODY_BYTES)
+    } catch (error) {
+      if (isPayloadTooLarge(error)) return payloadTooLargeResponse()
+      throw error
+    }
     const secret = process.env.PRIVY_WEBHOOK_SECRET ?? ''
     const verified = verifyPrivyWebhookSignature(body, {
       id: request.headers.get('svix-id'),

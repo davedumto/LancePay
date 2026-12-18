@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
-import { decrypt } from '@/lib/crypto'
-import { submitMultisigPaymentWithRetry } from '@/lib/stellar'
+import { executeApprovedMultisigPayment } from '@/lib/collective-execution'
 import { requireWalletActor, requireWalletSigner } from '@/app/api/_lib/collective-wallet-auth'
 
 type RouteContext = { params: Promise<{ id: string; proposalId: string }> }
@@ -139,13 +138,11 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
     let stellarTxHash: string
     try {
-      const sourceSecretKey = decrypt(proposal.wallet.encryptedSecretKey)
-      stellarTxHash = (await submitMultisigPaymentWithRetry(
-        sourceSecretKey,
-        proposal.destinationAddress,
-        proposal.amountUsdc.toString(),
-        proposal.memo ?? undefined
-      )).hash
+      stellarTxHash = (await executeApprovedMultisigPayment(proposal.wallet, {
+        destinationAddress: proposal.destinationAddress,
+        amountUsdc: proposal.amountUsdc.toString(),
+        memo: proposal.memo,
+      })).hash
     } catch (broadcastError: unknown) {
       const errorMessage =
         broadcastError instanceof Error

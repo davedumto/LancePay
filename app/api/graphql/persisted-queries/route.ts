@@ -10,6 +10,12 @@ import {
   registerPersistedQuery,
 } from '@/lib/persisted-queries'
 import { isAdmin } from '@/lib/authorization'
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  isPayloadTooLarge,
+  payloadTooLargeResponse,
+  readJsonBody,
+} from '@/lib/request-body'
 
 export type GatewayTier = 'free' | 'starter' | 'pro' | 'enterprise'
 
@@ -117,8 +123,9 @@ export async function POST(request: NextRequest) {
   try {
     let body: unknown
     try {
-      body = await request.json()
-    } catch {
+      body = await readJsonBody(request, DEFAULT_MAX_BODY_BYTES)
+    } catch (error) {
+      if (isPayloadTooLarge(error)) return payloadTooLargeResponse()
       return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 
