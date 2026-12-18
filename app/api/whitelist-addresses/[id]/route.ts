@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 // DELETE /api/whitelist-addresses/[id] — remove a whitelisted withdrawal address
 //
@@ -20,17 +21,16 @@ async function getAuthenticatedUser(request: NextRequest) {
   return prisma.user.findUnique({ where: { privyId: claims.userId }, select: { id: true } })
 }
 
-export async function DELETE(
+export const DELETE = withApiErrors(async (
   request: NextRequest,
   { params }: any,
-) {
-  try {
+) => {
     const user = await getAuthenticatedUser(request)
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!user) throw AppError.unauthorized()
 
     const {} = await params
     if (!id || typeof id !== 'string' || !id.trim()) {
-      return NextResponse.json({ error: 'Address ID is required' }, { status: 400 })
+      throw AppError.badRequest('Address ID is required')
     }
 
     // Verify ownership: ensure the whitelisted address belongs to the authenticated user
@@ -39,7 +39,7 @@ export async function DELETE(
     })
 
     if (!address) {
-      return NextResponse.json({ error: 'Whitelisted address not found' }, { status: 404 })
+      throw AppError.notFound('Whitelisted address not found')
     }
 
     // Delete the whitelisted address
@@ -53,8 +53,4 @@ export async function DELETE(
     )
 
     return new NextResponse(null, { status: 204 })
-  } catch (error) {
-    logger.error({ err: error }, 'DELETE /api/whitelist-addresses/[id] error')
-    return NextResponse.json({ error: 'Failed to remove whitelisted address' }, { status: 500 })
-  }
-}
+})

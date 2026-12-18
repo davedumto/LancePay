@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { withInvoiceNumberRetry } from '@/lib/utils'
 import { convertTimeEntriesSchema } from '@/lib/validations'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 /**
  * POST /api/time-entries/convert-to-invoice
@@ -13,31 +14,29 @@ import { convertTimeEntriesSchema } from '@/lib/validations'
  * transaction as invoice creation so a failure never leaves entries in an
  * inconsistent state.
  */
-export async function POST(request: NextRequest) {
+export const POST = withApiErrors(async (request: NextRequest) => {
   const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
   const claims = await verifyAuthToken(authToken || '')
   if (!claims) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    throw AppError.unauthorized()
   }
 
   const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
   if (!user) {
-    return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    throw AppError.notFound('User not found')
   }
 
   let body: unknown
   try {
     body = await request.json()
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    throw AppError.badRequest('Invalid JSON body')
   }
 
   const parsed = convertTimeEntriesSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid request body', details: parsed.error.flatten().fieldErrors },
-      { status: 400 },
-    )
+    throw new AppError(400, 'VALIDATION_FAILED', 'Invalid request body',
+      parsed.error.flatten().fieldErrors as Record<string, unknown>)
   }
 
   const { timeEntryIds, clientEmail, clientName, currency, dueDate } = parsed.data
@@ -50,10 +49,7 @@ export async function POST(request: NextRequest) {
 
   // Every requested entry must exist and belong to the caller.
   if (entries.length !== uniqueIds.length) {
-    return NextResponse.json(
-      { error: 'One or more time entries were not found' },
-      { status: 404 },
-    )
+    throw AppError.notFound('One or more time entries were not found')
   }
 
   // Reject entries already billed (by status or by an existing invoice link) to
@@ -62,13 +58,9 @@ export async function POST(request: NextRequest) {
     (entry) => entry.status === 'billed' || entry.invoiceId !== null,
   )
   if (alreadyBilled.length > 0) {
-    return NextResponse.json(
-      {
-        error: 'One or more time entries are already billed',
-        details: { timeEntryIds: alreadyBilled.map((entry) => entry.id) },
-      },
-      { status: 409 },
-    )
+    throw AppError.conflict('One or more time entries are already billed', {
+      timeEntryIds: alreadyBilled.map((entry) => entry.id),
+    })
   }
 
   // Group entries by project and rate so each distinct rate becomes its own
@@ -169,4 +161,4 @@ export async function POST(request: NextRequest) {
     },
     { status: 201 },
   )
-}
+})
