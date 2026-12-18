@@ -1,16 +1,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { Keypair, Account } from '@stellar/stellar-sdk'
+import { Account, Asset, Keypair, MuxedAccount, type Transaction } from '@stellar/stellar-sdk'
 
 const {
   mockLoadAccount,
   mockFetchBaseFee,
   mockSubmitTransaction,
   mockTransactions,
+  mockStrictReceivePaths,
 } = vi.hoisted(() => ({
   mockLoadAccount: vi.fn(),
   mockFetchBaseFee: vi.fn(),
   mockSubmitTransaction: vi.fn(),
   mockTransactions: vi.fn(),
+  mockStrictReceivePaths: vi.fn(),
 }))
 
 vi.mock('@stellar/stellar-sdk', async (importOriginal) => {
@@ -20,6 +22,7 @@ vi.mock('@stellar/stellar-sdk', async (importOriginal) => {
     fetchBaseFee = mockFetchBaseFee
     submitTransaction = mockSubmitTransaction
     transactions = mockTransactions
+    strictReceivePaths = mockStrictReceivePaths
   }
   return {
     ...actual,
@@ -32,7 +35,11 @@ import {
   debitDelegatedUSDC,
   submitMultisigPaymentWithRetry,
   sanitizeStellarTextMemo,
+  calculateStrictReceivePath,
+  issueSoulboundBadge,
+  sendPathPayment,
   StellarOperationError,
+  type PathPaymentQuote,
 } from '@/lib/stellar'
 
 const sender = Keypair.random()
@@ -121,7 +128,7 @@ describe('StellarOperationError', () => {
 
     expect(err).toBeInstanceOf(Error)
     expect(err).toBeInstanceOf(StellarOperationError)
-    expect(err.type).toBe('payment_failed')
+    expect(err.type).toBe('no_trustline')
     expect(err.resultCodes).toEqual({
       transaction: 'tx_bad_seq',
       operations: ['op_no_trust'],
@@ -198,7 +205,7 @@ describe('sendUSDCPayment submission reconciliation', () => {
 
   it('throws payment_failed on a hard submission failure', async () => {
     mockSubmitTransaction.mockRejectedValue(
-      horizonError(400, { operations: ['op_underfunded'] }),
+      horizonError(400, { operations: ['op_malformed'] }),
     )
     const err = await sendUSDCPayment(
       sender.publicKey(),
@@ -272,5 +279,214 @@ describe('submitMultisigPaymentWithRetry', () => {
     expect(result).toEqual({ status: 'confirmed', hash: 'retry-hash' })
     expect(mockSubmitTransaction).toHaveBeenCalledTimes(2)
     expect(mockLoadAccount).toHaveBeenCalledTimes(2)
+  })
+})
+
+const issuer = Keypair.random().publicKey()
+const EURT = new Asset('EURT', issuer)
+const USDC = new Asset('USDC', issuer)
+
+function quoteFor(sourceAmount: string, path: Asset[] = []): PathPaymentQuote {
+  return {
+    sourceAsset: EURT,
+    sourceAmount,
+    destinationAsset: USDC,
+    destinationAmount: '10',
+    path,
+  }
+}
+
+describe('payment result code translation', () => {
+  const builders: [string, () => Promise<unknown>][] = [
+    [
+      'sendUSDCPayment',
+      () => sendUSDCPayment(sender.publicKey(), sender.secret(), recipient.publicKey(), '10'),
+    ],
+    [
+      'debitDelegatedUSDC',
+      () => debitDelegatedUSDC(sender.secret(), sender.publicKey(), recipient.publicKey(), '10'),
+    ],
+    [
+      'sendPathPayment',
+      () =>
+        sendPathPayment(
+          sender.secret(), recipient.publicKey(), EURT, '20', USDC, '10', undefined, undefined,
+          { quote: quoteFor('20') },
+        ),
+    ],
+    [
+      'issueSoulboundBadge',
+      () => issueSoulboundBadge(sender.secret(), recipient.publicKey(), 'BADGE'),
+    ],
+    [
+      'submitMultisigPaymentWithRetry',
+      () => submitMultisigPaymentWithRetry(sender.secret(), recipient.publicKey(), '10'),
+    ],
+  ]
+
+  const codes = [
+    ['op_underfunded', 'insufficient_funds'],
+    ['op_no_destination', 'no_destination'],
+    ['op_no_trust', 'no_trustline'],
+    ['op_line_full', 'line_full'],
+    ['op_over_source_max', 'slippage_exceeded'],
+    ['op_something_new', 'payment_failed'],
+  ]
+
+  describe.each(builders)('%s', (_name, pay) => {
+    it.each(codes)('maps %s to %s', async (code, type) => {
+      const cause = horizonError(400, { transaction: 'tx_failed', operations: [code] })
+      mockSubmitTransaction.mockRejectedValue(cause)
+
+      const err = (await pay().catch((e) => e)) as StellarOperationError
+
+      expect(err).toBeInstanceOf(StellarOperationError)
+      expect(err.type).toBe(type)
+      expect(err.cause).toBe(cause)
+      expect(err.resultCodes?.operations).toEqual([code])
+    })
+  })
+
+  it('keeps an unknown code in the message', async () => {
+    mockSubmitTransaction.mockRejectedValue(
+      horizonError(400, { operations: ['op_something_new'] }),
+    )
+    await expect(builders[0][1]()).rejects.toThrow('op_something_new')
+  })
+
+  it('reads the failing operation past preceding successes', async () => {
+    mockSubmitTransaction.mockRejectedValue(
+      horizonError(400, { operations: ['op_success', 'op_no_trust'] }),
+    )
+    await expect(builders[0][1]()).rejects.toMatchObject({ type: 'no_trustline' })
+  })
+})
+
+function pathRecord(sourceAmount: string, hops: string[] = [], source: Asset = EURT) {
+  return {
+    source_asset_type: source.getAssetType(),
+    source_asset_code: source.isNative() ? undefined : source.getCode(),
+    source_asset_issuer: source.isNative() ? undefined : source.getIssuer(),
+    source_amount: sourceAmount,
+    path: hops.map((code) =>
+      code === 'XLM'
+        ? { asset_type: 'native' }
+        : { asset_type: 'credit_alphanum4', asset_code: code, asset_issuer: issuer },
+    ),
+  }
+}
+
+function mockPaths(records: ReturnType<typeof pathRecord>[]) {
+  const limit = vi.fn(() => ({ call: async () => ({ records }) }))
+  mockStrictReceivePaths.mockReturnValue({ limit })
+  return limit
+}
+
+describe('calculateStrictReceivePath', () => {
+  const quote = () => calculateStrictReceivePath(EURT, USDC, '10', sender.publicKey())
+
+  it('requests several paths and picks the lowest source amount', async () => {
+    const limit = mockPaths([
+      pathRecord('11.0000000'),
+      pathRecord('9.9999999', ['XLM']),
+      pathRecord('10.0000000', ['BTC']),
+    ])
+
+    const result = await quote()
+
+    expect(limit.mock.calls[0]).not.toEqual([1])
+    expect(result.sourceAmount).toBe('9.9999999')
+    expect(result.path).toEqual([Asset.native()])
+  })
+
+  it('ignores cheaper paths that start from another asset', async () => {
+    mockPaths([pathRecord('0.0001000', [], Asset.native()), pathRecord('11.0000000')])
+    expect((await quote()).sourceAmount).toBe('11.0000000')
+  })
+
+  it('prefers fewer hops when the amounts tie', async () => {
+    mockPaths([pathRecord('10.0000000', ['XLM', 'BTC']), pathRecord('10', ['BTC'])])
+    expect((await quote()).path).toHaveLength(1)
+  })
+
+  it('fails when no path starts from the requested asset', async () => {
+    mockPaths([pathRecord('1', [], Asset.native())])
+    await expect(quote()).rejects.toMatchObject({ type: 'payment_failed' })
+  })
+})
+
+describe('sendPathPayment', () => {
+  const pay = (sendMax: string, options?: Parameters<typeof sendPathPayment>[8]) =>
+    sendPathPayment(
+      sender.secret(), recipient.publicKey(), EURT, sendMax, USDC, '10', undefined, undefined,
+      options,
+    )
+  const submitted = () => mockSubmitTransaction.mock.calls[0][0] as Transaction
+
+  beforeEach(() => {
+    mockSubmitTransaction.mockResolvedValue({ hash: 'path-hash' })
+  })
+
+  it.each(['100', '100.5', '101'])('accepts sendMax %s for a quote of 100', async (sendMax) => {
+    await expect(pay(sendMax, { quote: quoteFor('100') })).resolves.toBe('path-hash')
+  })
+
+  it.each([
+    ['below the quote', '99.9999999'],
+    ['above the tolerance', '101.0000001'],
+  ])('rejects sendMax %s', async (_label, sendMax) => {
+    await expect(pay(sendMax, { quote: quoteFor('100') })).rejects.toMatchObject({
+      type: 'slippage_exceeded',
+    })
+    expect(mockSubmitTransaction).not.toHaveBeenCalled()
+  })
+
+  it('honors a custom slippage tolerance', async () => {
+    const quote = quoteFor('100')
+    await expect(pay('105', { quote, slippageBps: 500 })).resolves.toBe('path-hash')
+    await expect(pay('100.1', { quote, slippageBps: 0 })).rejects.toMatchObject({
+      type: 'slippage_exceeded',
+    })
+    await expect(pay('100', { quote, slippageBps: -1 })).rejects.toThrow('Slippage tolerance')
+  })
+
+  it('checks a fresh quote and uses its path when none is supplied', async () => {
+    mockPaths([pathRecord('120'), pathRecord('100', ['XLM'])])
+
+    await expect(pay('120')).rejects.toMatchObject({ type: 'slippage_exceeded' })
+    await expect(pay('100')).resolves.toBe('path-hash')
+    expect(submitted().operations[0]).toMatchObject({ path: [Asset.native()] })
+  })
+
+  it('rejects a quote for a different payment', async () => {
+    const quote = { ...quoteFor('100'), destinationAmount: '11' }
+    await expect(pay('100', { quote })).rejects.toThrow('does not match')
+  })
+
+  it('attaches a sanitized memo', async () => {
+    await pay('100', { quote: quoteFor('100'), memo: `  ${'a'.repeat(25)}😀` })
+
+    expect(submitted().memo.type).toBe('text')
+    expect(String(submitted().memo.value)).toBe('a'.repeat(25))
+  })
+
+  it('omits the memo when none is given', async () => {
+    await pay('100', { quote: quoteFor('100') })
+    expect(submitted().memo.type).toBe('none')
+  })
+
+  it('pays a muxed destination and still enforces slippage', async () => {
+    const muxed = new MuxedAccount(new Account(recipient.publicKey(), '0'), '424242').accountId()
+    const payMuxed = (sendMax: string) =>
+      sendPathPayment(
+        sender.secret(), muxed, EURT, sendMax, USDC, '10', undefined, undefined,
+        { quote: quoteFor('100') },
+      )
+
+    await expect(payMuxed('102')).rejects.toMatchObject({ type: 'slippage_exceeded' })
+    await expect(payMuxed('100')).resolves.toBe('path-hash')
+    expect(submitted().operations[0]).toMatchObject({ destination: recipient.publicKey() })
+    expect(submitted().memo.type).toBe('id')
+    expect(String(submitted().memo.value)).toBe('424242')
   })
 })

@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   getDynamicFee: vi.fn<() => Promise<string>>(),
   server: {
     loadAccount: vi.fn(),
+    fetchBaseFee: vi.fn(async () => 100),
     submitTransaction: vi.fn(),
   },
 }))
@@ -74,7 +75,9 @@ async function buildEveryStellarTransaction(feeOverride?: string): Promise<void>
   await configureBadgeIssuer(issuer.secret(), feeOverride)
   await addTrustline(source.secret(), 'USDC', issuer.publicKey(), feeOverride)
   await removeTrustline(source.secret(), 'USDC', issuer.publicKey(), feeOverride)
-  await sendPathPayment(source.secret(), recipient.publicKey(), sendAsset, '2', destinationAsset, '1', undefined, feeOverride)
+  await sendPathPayment(source.secret(), recipient.publicKey(), sendAsset, '2', destinationAsset, '1', undefined, feeOverride, {
+    quote: { sourceAsset: sendAsset, sourceAmount: '2', destinationAsset, destinationAmount: '1', path: [] },
+  })
   await submitMultisigPaymentWithRetry(source.secret(), recipient.publicKey(), '1', undefined, undefined, feeOverride)
 }
 
