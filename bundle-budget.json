@@ -1,0 +1,12 @@
+{
+  "_comment": "First Load JS budgets in kB per route, checked by scripts/check-bundle-budget.mjs against `next build` output in CI. Raise a budget only with written justification in the PR — see docs/BUNDLE_BUDGET.md.",
+  "defaultBudgetKb": 500,
+  "routes": {
+    "/api-docs": 1500,
+    "/dashboard": 600,
+    "/dashboard/invoices": 600,
+    "/dashboard/invoices/[id]": 600,
+    "/dashboard/withdrawals": 600,
+    "/dashboard/settings": 600
+  }
+}
