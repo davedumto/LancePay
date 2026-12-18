@@ -17,10 +17,13 @@
     "test": "npx vitest run",
     "test:watch": "npx vitest",
     "test:coverage": "npx vitest run --coverage",
-    "audit": "npm audit --audit-level=moderate"
+    "audit": "npm audit --audit-level=moderate",
+    "analyze": "cross-env ANALYZE=true next build",
+    "build:budget": "node scripts/check-bundle-budget.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai": "^3.0.34",
+    "@asteasolutions/zod-to-openapi": "^7.3.4",
     "@moonpay/moonpay-js": "^0.7.6",
     "@neondatabase/serverless": "^1.0.2",
     "@prisma/client": "^6.19.2",
@@ -67,6 +70,7 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
+    "@next/bundle-analyzer": "^16.2.12",
     "@tailwindcss/postcss": "^4.0.0-beta.9",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
