@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
-import { decrypt } from '@/lib/crypto'
-import { submitMultisigPaymentWithRetry } from '@/lib/stellar'
+import { executeApprovedMultisigPayment } from '@/lib/collective-execution'
 import {
   isUniqueConstraintError,
   requireWalletActor,
@@ -119,12 +118,11 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
     let stellarTxHash: string
     try {
-      stellarTxHash = (await submitMultisigPaymentWithRetry(
-        decrypt(encryptedSecretKey),
-        proposal.destinationAddress,
-        proposal.amountUsdc.toString(),
-        proposal.memo ?? undefined
-      )).hash
+      stellarTxHash = (await executeApprovedMultisigPayment(proposal.wallet, {
+        destinationAddress: proposal.destinationAddress,
+        amountUsdc: proposal.amountUsdc.toString(),
+        memo: proposal.memo,
+      })).hash
     } catch (error: any) {
       const message = error?.message || 'Failed to broadcast multisig transaction'
 

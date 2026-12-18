@@ -50,3 +50,15 @@ docker stop lancepay-pg-test
 ```
 
 When `DATABASE_URL` is not set, `tests/integration/withdrawals-and-moonpay.test.ts` skips its database cases so unit runs do not fail without Postgres.
+
+## Snapshot tests
+
+`tests/lib.email.test.ts` snapshots the rendered HTML of every template in `lib/email.ts` (one `toMatchSnapshot()` per exported template). Snapshots live in `tests/__snapshots__/lib.email.test.ts.snap`.
+
+To update snapshots intentionally after a deliberate template change:
+
+```bash
+npx vitest run tests/lib.email.test.ts -u
+```
+
+Review the `.snap` diff before committing — a snapshot change is a rendered-email change and must be approved like any user-facing copy change. Do not update snapshots to silence a failure caused by an unintended regression (for example, missing escaping or a broken link).

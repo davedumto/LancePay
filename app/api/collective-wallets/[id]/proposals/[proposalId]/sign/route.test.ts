@@ -18,6 +18,7 @@ vi.mock('@/lib/stellar', () => ({ submitMultisigPaymentWithRetry: vi.fn() }))
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { submitMultisigPaymentWithRetry } from '@/lib/stellar'
+import { LocalDecryptingSigner } from '@/lib/signer'
 import { POST } from './route'
 
 const context = { params: Promise.resolve({ id: 'wallet-1', proposalId: 'proposal-1' }) }
@@ -103,7 +104,12 @@ describe('POST sign proposal', () => {
       where: { id: 'proposal-1', status: 'pending', expiresAt: { gt: expect.any(Date) } },
       data: { status: 'executing', executionStartedAt: expect.any(Date) },
     })
-    expect(submitMultisigPaymentWithRetry).toHaveBeenCalledWith('S-SECRET', 'G'.padEnd(56, 'B'), '25.5', 'rent')
+    expect(submitMultisigPaymentWithRetry).toHaveBeenCalledWith(
+      expect.any(LocalDecryptingSigner),
+      'G'.padEnd(56, 'B'),
+      '25.5',
+      'rent'
+    )
     expect(prisma.multisigProposal.update).toHaveBeenCalledWith({
       where: { id: 'proposal-1' },
       data: { status: 'executed', stellarTxHash: 'tx-hash-1', executedAt: expect.any(Date), lastError: null },

@@ -3,6 +3,12 @@ import { verifyApiKey } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { RouteRateLimiter } from "@/lib/rate-limit";
 import { getPersistedQuery } from "@/lib/persisted-queries";
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  isPayloadTooLarge,
+  payloadTooLargeResponse,
+  readJsonBody,
+} from "@/lib/request-body";
 
 const FIELD_SCOPE_MAP: Record<string, string> = {
   user: "read:user",
@@ -120,7 +126,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json().catch(() => null);
+    let body: unknown = null;
+    try {
+      body = await readJsonBody(request, DEFAULT_MAX_BODY_BYTES);
+    } catch (error) {
+      if (isPayloadTooLarge(error)) return payloadTooLargeResponse();
+      body = null;
+    }
     if (!body) {
       return NextResponse.json(
         { errors: [{ message: "Invalid JSON request body" }] },

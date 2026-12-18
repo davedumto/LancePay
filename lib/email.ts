@@ -27,35 +27,59 @@ interface PaymentEmailParams {
   currency: string
 }
 
-export async function sendPaymentReceivedEmail(params: PaymentEmailParams) {
-  const { to, freelancerName, clientName, invoiceNumber, amount, currency } = params
+async function sendRawEmail(params: {
+  to: string
+  subject: string
+  html: string
+}): Promise<{ success: boolean }> {
+  const apiKey = process.env.RESEND_API_KEY
+  const from = getResendFrom()
+  const isProduction = process.env.NODE_ENV === 'production'
 
+  if (!apiKey || !from) {
+    if (isProduction) {
+      logger.error('Resend is not configured; refusing to send email in production')
+      return { success: false }
+    }
+    logger.warn({ to: params.to, subject: params.subject }, 'Resend not configured; logging rendered email')
+    logger.info(params.html)
+    return { success: false }
+  }
 
   try {
-    const { error } = await resend.emails.send({
-      from: RESEND_FROM,
-      to: [to],
-      subject: `Payment Received - ${invoiceNumber}`,
-      html: `
-        <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
-          <h2 style="color: #111;">Hey ${freelancerName}!</h2>
-          <p>You received a payment for invoice <strong>${invoiceNumber}</strong>.</p>
-          <div style="background:#ECFDF5;border:1px solid #A7F3D0;color:#065F46;padding:24px;border-radius:12px;text-align:center;margin:20px 0;">
-            <div style="font-size: 32px; font-weight: bold;">$${amount.toFixed(2)}</div>
-            <div>${currency}</div>
-          </div>
-          <p style="color: #666;">From: ${clientName}</p>
-          <p style="color: #666; font-size: 12px;">LancePay - Get paid globally, withdraw locally</p>
-        </div>
-      `,
+    const { error } = await getResend(apiKey).emails.send({
+      from,
+      to: [params.to],
+      subject: params.subject,
+      html: params.html,
     })
-
     if (error) logError(error, { context: 'Email error:' })
     return { success: !error }
   } catch (error) {
     logError(error, { context: 'Email send failed:' })
     return { success: false }
   }
+}
+
+export async function sendPaymentReceivedEmail(params: PaymentEmailParams) {
+  const { to, freelancerName, clientName, invoiceNumber, amount, currency } = params
+
+  return sendRawEmail({
+    to,
+    subject: `Payment Received - ${invoiceNumber}`,
+    html: `
+        <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
+          <h2 style="color: #111;">Hey ${escapeHtml(freelancerName)}!</h2>
+          <p>You received a payment for invoice <strong>${escapeHtml(invoiceNumber)}</strong>.</p>
+          <div style="background:#ECFDF5;border:1px solid #A7F3D0;color:#065F46;padding:24px;border-radius:12px;text-align:center;margin:20px 0;">
+            <div style="font-size: 32px; font-weight: bold;">$${amount.toFixed(2)}</div>
+            <div>${escapeHtml(currency)}</div>
+          </div>
+          <p style="color: #666;">From: ${escapeHtml(clientName)}</p>
+          <p style="color: #666; font-size: 12px;">LancePay - Get paid globally, withdraw locally</p>
+        </div>
+      `,
+  })
 }
 
 interface AdminAlertParams {
@@ -103,9 +127,8 @@ export async function sendAdminAlertEmail(params: AdminAlertParams) {
       `
       : ''
 
-    const { error } = await resend.emails.send({
-      from: RESEND_FROM,
-      to: [to],
+    return await sendRawEmail({
+      to,
       subject: `[LancePay ${severityLabel}] ${params.subject}`,
       html: `
         <div style="font-family: system-ui, sans-serif; max-width: 680px; margin: 0 auto; padding: 24px;">
@@ -125,12 +148,6 @@ export async function sendAdminAlertEmail(params: AdminAlertParams) {
         </div>
       `,
     })
-
-    if (error) {
-      logger.error({ error }, 'Admin alert email failed')
-      return { success: false }
-    }
-    return { success: true }
   } catch (error) {
     logger.error({
       error: error instanceof Error ? error.message : 'Unknown error',
@@ -227,10 +244,10 @@ export async function sendInvoiceToClient(params: {
         <p style="color:#333;"><strong>${escapeHtml(freelancerName)}</strong> has sent you an invoice.</p>
         <div style="background:#F9FAFB;border:1px solid #E5E7EB;padding:20px;border-radius:12px;margin:20px 0;">
           <p style="color:#555;margin:4px 0;"><strong>Invoice:</strong> ${escapeHtml(invoiceNumber)}</p>
-          <p style="color:#555;margin:4px 0;"><strong>Amount:</strong> ${currency} ${amount.toFixed(2)}</p>
+          <p style="color:#555;margin:4px 0;"><strong>Amount:</strong> ${escapeHtml(currency)} ${amount.toFixed(2)}</p>
           ${dueDateRow}
         </div>
-        <a href="${paymentLink}" style="display:inline-block;background:#10b981;color:white;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:16px;">Pay Now</a>
+        <a href="${escapeHtml(paymentLink)}" style="display:inline-block;background:#10b981;color:white;padding:14px 28px;border-radius:8px;text-decoration:none;font-weight:600;font-size:16px;">Pay Now</a>
         <p style="color:#999;font-size:12px;margin-top:24px;">LancePay — Get paid globally, withdraw locally</p>
       </div>
     `,
@@ -255,12 +272,12 @@ export async function sendInvoiceCreatedEmail(params: {
     subject: `Invoice ${params.invoiceNumber} from LancePay`,
     html: `
       <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
-        <h2>Invoice ${params.invoiceNumber}</h2>
-        <p>Hi ${params.clientName || 'there'},</p>
-        <p>You have received an invoice for <strong>$${params.amount.toFixed(2)} ${params.currency}</strong>.</p>
-        ${params.description ? `<p><strong>Description:</strong> ${params.description}</p>` : ''}
-        ${dueDateStr ? `<p><strong>Due Date:</strong> ${dueDateStr}</p>` : ''}
-        <a href="${params.paymentLink}" style="display: inline-block; background: #10b981; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none;">Pay Now</a>
+        <h2>Invoice ${escapeHtml(params.invoiceNumber)}</h2>
+        <p>Hi ${escapeHtml(params.clientName || 'there')},</p>
+        <p>You have received an invoice for <strong>$${params.amount.toFixed(2)} ${escapeHtml(params.currency)}</strong>.</p>
+        ${params.description ? `<p><strong>Description:</strong> ${escapeHtml(params.description)}</p>` : ''}
+        ${dueDateStr ? `<p><strong>Due Date:</strong> ${escapeHtml(dueDateStr)}</p>` : ''}
+        <a href="${escapeHtml(params.paymentLink)}" style="display: inline-block; background: #10b981; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none;">Pay Now</a>
         <p style="color: #666; font-size: 12px; margin-top: 20px;">LancePay - Get paid globally, withdraw locally</p>
       </div>
     `,
@@ -283,15 +300,15 @@ export async function sendEscrowReleasedEmail(params: {
     html: `
       <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
         <h2>Escrow Released! 🎉</h2>
-        <p>Hi ${params.freelancerName || 'there'},</p>
-        <p>The escrow for invoice <strong>${params.invoiceNumber}</strong> has been released.</p>
+        <p>Hi ${escapeHtml(params.freelancerName || 'there')},</p>
+        <p>The escrow for invoice <strong>${escapeHtml(params.invoiceNumber)}</strong> has been released.</p>
         ${params.amount ? `
         <div style="background: #10b981; color: white; padding: 24px; border-radius: 12px; text-align: center; margin: 20px 0;">
           <div style="font-size: 32px; font-weight: bold;">$${params.amount.toFixed(2)}</div>
           <div>USDC</div>
         </div>` : ''}
-        ${params.clientEmail ? `<p><strong>Released by:</strong> ${params.clientEmail}</p>` : ''}
-        ${params.notes ? `<p><strong>Notes:</strong> ${params.notes}</p>` : ''}
+        ${params.clientEmail ? `<p><strong>Released by:</strong> ${escapeHtml(params.clientEmail)}</p>` : ''}
+        ${params.notes ? `<p><strong>Notes:</strong> ${escapeHtml(params.notes)}</p>` : ''}
         <p style="color: #666; font-size: 12px; margin-top: 20px;">LancePay - Get paid globally, withdraw locally</p>
       </div>
     `,
@@ -314,11 +331,11 @@ export async function sendEscrowDisputedEmail(params: {
     html: `
       <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
         <h2>Escrow Dispute Filed</h2>
-        <p>Hi ${params.name || 'there'},</p>
-        <p>A dispute has been filed for invoice <strong>${params.invoiceNumber}</strong>.</p>
-        ${params.clientEmail ? `<p><strong>Client:</strong> ${params.clientEmail}</p>` : ''}
-        <p><strong>Reason:</strong> ${params.reason}</p>
-        ${params.requestedAction ? `<p><strong>Requested action:</strong> ${params.requestedAction}</p>` : ''}
+        <p>Hi ${escapeHtml(params.name || 'there')},</p>
+        <p>A dispute has been filed for invoice <strong>${escapeHtml(params.invoiceNumber)}</strong>.</p>
+        ${params.clientEmail ? `<p><strong>Client:</strong> ${escapeHtml(params.clientEmail)}</p>` : ''}
+        <p><strong>Reason:</strong> ${escapeHtml(params.reason)}</p>
+        ${params.requestedAction ? `<p><strong>Requested action:</strong> ${escapeHtml(params.requestedAction)}</p>` : ''}
         <p style="color: #666; font-size: 12px;">LancePay - Get paid globally, withdraw locally</p>
       </div>
     `,
@@ -354,10 +371,10 @@ export async function sendDisputeResolvedEmail(params: {
     html: `
       <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
         <h2>Dispute Resolved</h2>
-        <p>Hi ${params.name || 'there'},</p>
-        <p>The dispute for invoice <strong>${params.invoiceNumber}</strong> has been resolved.</p>
-        <p><strong>Resolution:</strong> ${params.resolution}</p>
-        ${params.action ? `<p><strong>Action:</strong> ${params.action}</p>` : ''}
+        <p>Hi ${escapeHtml(params.name || 'there')},</p>
+        <p>The dispute for invoice <strong>${escapeHtml(params.invoiceNumber)}</strong> has been resolved.</p>
+        <p><strong>Resolution:</strong> ${escapeHtml(params.resolution)}</p>
+        ${params.action ? `<p><strong>Action:</strong> ${escapeHtml(params.action)}</p>` : ''}
         ${refundText}
         <p style="color: #666; font-size: 12px;">LancePay - Get paid globally, withdraw locally</p>
       </div>
@@ -378,9 +395,9 @@ export async function sendDisputeRespondedEmail(params: {
     html: `
       <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
         <h2>Dispute Response</h2>
-        <p>Hi ${params.name},</p>
-        <p>A response has been made to the dispute for invoice <strong>${params.invoiceNumber}</strong>.</p>
-        <p><strong>Response:</strong> ${params.response}</p>
+        <p>Hi ${escapeHtml(params.name)},</p>
+        <p>A response has been made to the dispute for invoice <strong>${escapeHtml(params.invoiceNumber)}</strong>.</p>
+        <p><strong>Response:</strong> ${escapeHtml(params.response)}</p>
         <p style="color: #666; font-size: 12px;">LancePay - Get paid globally, withdraw locally</p>
       </div>
     `,
@@ -402,11 +419,11 @@ export async function sendDisputeInitiatedEmail(params: {
     html: `
       <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
         <h2>Dispute Filed</h2>
-        <p>Hi ${params.name || 'there'},</p>
-        <p>A dispute has been filed for invoice <strong>${params.invoiceNumber}</strong>.</p>
-        ${params.initiatedBy ? `<p><strong>Filed by:</strong> ${params.initiatedBy}</p>` : ''}
-        <p><strong>Reason:</strong> ${params.reason}</p>
-        ${params.requestedAction ? `<p><strong>Requested action:</strong> ${params.requestedAction}</p>` : ''}
+        <p>Hi ${escapeHtml(params.name || 'there')},</p>
+        <p>A dispute has been filed for invoice <strong>${escapeHtml(params.invoiceNumber)}</strong>.</p>
+        ${params.initiatedBy ? `<p><strong>Filed by:</strong> ${escapeHtml(params.initiatedBy)}</p>` : ''}
+        <p><strong>Reason:</strong> ${escapeHtml(params.reason)}</p>
+        ${params.requestedAction ? `<p><strong>Requested action:</strong> ${escapeHtml(params.requestedAction)}</p>` : ''}
         <p style="color: #666; font-size: 12px;">LancePay - Get paid globally, withdraw locally</p>
       </div>
     `,
@@ -427,11 +444,11 @@ export async function sendDisputeMessageEmail(params: {
     html: `
       <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
         <h2>New Dispute Message</h2>
-        <p>Hi ${params.name || 'there'},</p>
-        <p>A new message has been posted to the dispute for invoice <strong>${params.invoiceNumber}</strong>.</p>
-        ${params.senderType ? `<p><strong>From:</strong> ${params.senderType}</p>` : ''}
+        <p>Hi ${escapeHtml(params.name || 'there')},</p>
+        <p>A new message has been posted to the dispute for invoice <strong>${escapeHtml(params.invoiceNumber)}</strong>.</p>
+        ${params.senderType ? `<p><strong>From:</strong> ${escapeHtml(params.senderType)}</p>` : ''}
         <div style="background: #f3f4f6; padding: 16px; border-radius: 8px; margin: 16px 0;">
-          <p style="margin: 0;">${params.message}</p>
+          <p style="margin: 0;">${escapeHtml(params.message)}</p>
         </div>
         <p style="color: #666; font-size: 12px;">LancePay - Get paid globally, withdraw locally</p>
       </div>
@@ -453,11 +470,11 @@ export async function sendInvoiceMessageEmail(params: {
     html: `
       <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
         <h2>New Message</h2>
-        <p>Hi ${params.name || 'there'},</p>
-        <p>You have a new message on invoice <strong>${params.invoiceNumber}</strong>.</p>
-        <p><strong>From:</strong> ${params.senderName}</p>
+        <p>Hi ${escapeHtml(params.name || 'there')},</p>
+        <p>You have a new message on invoice <strong>${escapeHtml(params.invoiceNumber)}</strong>.</p>
+        <p><strong>From:</strong> ${escapeHtml(params.senderName)}</p>
         <div style="background: #f3f4f6; padding: 16px; border-radius: 8px; margin: 16px 0;">
-          <p style="margin: 0;">${params.message}</p>
+          <p style="margin: 0;">${escapeHtml(params.message)}</p>
         </div>
         <p style="color: #666; font-size: 12px;">LancePay - Get paid globally, withdraw locally</p>
       </div>
@@ -481,13 +498,13 @@ export async function sendManualPaymentNotification(params: {
     html: `
       <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
         <h2>Payment Proof Received</h2>
-        <p>Hi ${params.freelancerName},</p>
-        <p>A client has submitted proof of bank transfer payment for invoice <strong>${params.invoiceNumber}</strong>.</p>
+        <p>Hi ${escapeHtml(params.freelancerName)},</p>
+        <p>A client has submitted proof of bank transfer payment for invoice <strong>${escapeHtml(params.invoiceNumber)}</strong>.</p>
 
         <div style="background: #F3F4F6; padding: 20px; border-radius: 12px; margin: 20px 0;">
-          <p style="margin: 5px 0;"><strong>Client:</strong> ${params.clientName}</p>
-          <p style="margin: 5px 0;"><strong>Amount:</strong> ${params.currency} ${params.amountPaid.toLocaleString()}</p>
-          ${params.notes ? `<p style="margin: 5px 0;"><strong>Notes:</strong> ${params.notes}</p>` : ''}
+          <p style="margin: 5px 0;"><strong>Client:</strong> ${escapeHtml(params.clientName)}</p>
+          <p style="margin: 5px 0;"><strong>Amount:</strong> ${escapeHtml(params.currency)} ${params.amountPaid.toLocaleString()}</p>
+          ${params.notes ? `<p style="margin: 5px 0;"><strong>Notes:</strong> ${escapeHtml(params.notes)}</p>` : ''}
         </div>
 
         <p><strong>Action Required:</strong> Please review the payment receipt and confirm or reject it from your dashboard.</p>
@@ -512,11 +529,11 @@ export async function sendManualPaymentVerifiedEmail(params: {
     html: `
       <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
         <h2 style="color: #10B981;">Payment Confirmed! ✅</h2>
-        <p>Hi ${params.clientName},</p>
-        <p>Great news! Your bank transfer payment for invoice <strong>${params.invoiceNumber}</strong> has been verified.</p>
+        <p>Hi ${escapeHtml(params.clientName)},</p>
+        <p>Great news! Your bank transfer payment for invoice <strong>${escapeHtml(params.invoiceNumber)}</strong> has been verified.</p>
 
         <div style="background: #ECFDF5; border: 1px solid #A7F3D0; padding: 20px; border-radius: 12px; margin: 20px 0;">
-          <p style="margin: 5px 0; color: #065F46;"><strong>Amount Paid:</strong> ${params.currency} ${params.amountPaid.toLocaleString()}</p>
+          <p style="margin: 5px 0; color: #065F46;"><strong>Amount Paid:</strong> ${escapeHtml(params.currency)} ${params.amountPaid.toLocaleString()}</p>
           <p style="margin: 5px 0; color: #065F46;"><strong>Status:</strong> Verified & Credited</p>
         </div>
 
@@ -543,15 +560,15 @@ export async function sendTransferReceivedEmail(params: {
     html: `
       <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
         <h2 style="color: #10B981;">Transfer Received! 💸</h2>
-        <p>Hi ${params.recipientName},</p>
-        <p>Great news! You've received a transfer from <strong>${params.senderName}</strong>.</p>
+        <p>Hi ${escapeHtml(params.recipientName)},</p>
+        <p>Great news! You've received a transfer from <strong>${escapeHtml(params.senderName)}</strong>.</p>
 
         <div style="background: #ECFDF5; border: 1px solid #A7F3D0; padding: 24px; border-radius: 12px; text-align: center; margin: 20px 0;">
           <div style="font-size: 32px; font-weight: bold; color: #065F46;">$${params.amount.toFixed(2)}</div>
-          <div style="color: #065F46;">${params.currency}</div>
+          <div style="color: #065F46;">${escapeHtml(params.currency)}</div>
         </div>
         
-        ${params.memo ? `<p><strong>Memo:</strong> ${params.memo}</p>` : ''}
+        ${params.memo ? `<p><strong>Memo:</strong> ${escapeHtml(params.memo)}</p>` : ''}
 
         <p>The funds are now available in your LancePay wallet.</p>
 
@@ -617,32 +634,22 @@ export async function sendInvoiceCancelledEmail(params: {
   clientEmail: string
 }) {
   const { to, freelancerName, invoiceNumber, amount, dueDate, daysOverdue, clientEmail } = params
-
-  try {
-    const { error } = await resend.emails.send({
-      from: RESEND_FROM,
-      to: [to],
-      subject: `Invoice Auto-Cancelled - ${invoiceNumber}`,
-      html: `
+  return sendEmail({
+    to,
+    subject: `Invoice Auto-Cancelled - ${invoiceNumber}`,
+    html: `
         <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
-          <h2 style="color: #111;">Hey ${freelancerName},</h2>
-          <p>Your invoice <strong>${invoiceNumber}</strong> has been automatically cancelled because it has been overdue for <strong>${daysOverdue} days</strong>.</p>
+          <h2 style="color: #111;">Hey ${escapeHtml(freelancerName)},</h2>
+          <p>Your invoice <strong>${escapeHtml(invoiceNumber)}</strong> has been automatically cancelled because it has been overdue for <strong>${daysOverdue} days</strong>.</p>
           <div style="background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;padding:24px;border-radius:12px;text-align:center;margin:20px 0;">
             <div style="font-size: 32px; font-weight: bold;">$${amount.toFixed(2)}</div>
             <div style="margin-top: 8px;">Due: ${dueDate.toLocaleDateString()}</div>
           </div>
-          <p style="color: #666;">Client: ${clientEmail}</p>
+          <p style="color: #666;">Client: ${escapeHtml(clientEmail)}</p>
           <p style="color: #666; font-size: 12px;">LancePay - Get paid globally, withdraw locally</p>
         </div>
       `,
-    })
-
-    if (error) logError(error, { context: 'Email error:' })
-    return { success: !error }
-  } catch (error) {
-    logError(error, { context: 'Email send failed:' })
-    return { success: false }
-  }
+  })
 }
 
 export async function sendAccountDeletionScheduledEmail(params: {
@@ -650,27 +657,16 @@ export async function sendAccountDeletionScheduledEmail(params: {
   name: string
   scheduledAt: Date
 }) {
-  const { to, name, scheduledAt } = params
-
-  try {
-    const { error } = await resend.emails.send({
-      from: RESEND_FROM,
-      to: [to],
-      subject: 'Your LancePay account deletion is scheduled',
-      html: `
-        <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
-          <h2 style="color: #111;">Hey ${escapeHtml(name)},</h2>
-          <p>We received a request to delete your LancePay account. It will be deleted on <strong>${scheduledAt.toUTCString()}</strong>.</p>
-          <p>Until then you can sign in to export your invoices, transactions and other records, or cancel the deletion if you change your mind.</p>
-          <p style="color: #666; font-size: 12px;">LancePay - Get paid globally, withdraw locally</p>
-        </div>
-      `,
-    })
-
-    if (error) logError(error, { context: 'Email error:' })
-    return { success: !error }
-  } catch (error) {
-    logError(error, { context: 'Email send failed:' })
-    return { success: false }
-  }
+  return sendEmail({
+    to: params.to,
+    subject: 'Your LancePay account deletion is scheduled',
+    html: `
+      <div style="font-family: system-ui, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px;">
+        <h2 style="color: #111;">Hey ${escapeHtml(params.name)},</h2>
+        <p>We received a request to delete your LancePay account. It will be deleted on <strong>${params.scheduledAt.toUTCString()}</strong>.</p>
+        <p>Until then you can sign in to export your invoices, transactions and other records, or cancel the deletion if you change your mind.</p>
+        <p style="color: #666; font-size: 12px;">LancePay - Get paid globally, withdraw locally</p>
+      </div>
+    `,
+  })
 }

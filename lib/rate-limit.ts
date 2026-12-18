@@ -159,22 +159,81 @@ export function getClientIp(request: NextRequest): string {
 
 // Middleware policies are plain RouteRateLimiter instances; the descriptors
 // below only add path/method matching on top of the shared limiter.
-const POLICIES: MiddlewarePolicy[] = [
+/** Stable machine-readable code returned on every 429 response. */
+export const RATE_LIMITED_CODE = 'RATE_LIMITED'
+
+const POLICY_WINDOW_MS = 60_000
+
+function envLimit(envVar: string, fallback: number): number {
+  const raw = process.env[envVar]
+  if (!raw) return fallback
+  const parsed = Number.parseInt(raw, 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
+type PolicyDef = {
+  id: string
+  envVar: string
+  defaultLimit: number
+  pathPrefixes: string[]
+  methods: string[]
+}
+
+// Money movement and account-mutating surfaces get tighter limits than the
+// general API. All limits are per client IP at the middleware layer; limits
+// are env-configurable with safe defaults.
+const POLICY_DEFS: PolicyDef[] = [
   {
     id: 'api-pay',
-    limit: 60,
+    envVar: 'RATE_LIMIT_PAY_PER_MINUTE',
+    defaultLimit: 60,
     pathPrefixes: ['/api/pay'],
     methods: ['GET', 'POST'],
-    limiter: new RouteRateLimiter({ id: 'api-pay', maxRequests: 60, windowMs: 60_000 }),
   },
   {
     id: 'api-auth',
-    limit: 30,
+    envVar: 'RATE_LIMIT_AUTH_PER_MINUTE',
+    defaultLimit: 30,
     pathPrefixes: ['/api/auth'],
     methods: ['GET', 'POST'],
-    limiter: new RouteRateLimiter({ id: 'api-auth', maxRequests: 30, windowMs: 60_000 }),
+  },
+  {
+    id: 'api-withdrawals',
+    envVar: 'RATE_LIMIT_WITHDRAWALS_PER_MINUTE',
+    defaultLimit: 20,
+    pathPrefixes: ['/api/withdrawals'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+  },
+  {
+    id: 'api-bank-accounts',
+    envVar: 'RATE_LIMIT_BANK_ACCOUNTS_PER_MINUTE',
+    defaultLimit: 30,
+    pathPrefixes: ['/api/bank-accounts'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+  },
+  {
+    id: 'api-webhooks',
+    envVar: 'RATE_LIMIT_WEBHOOKS_PER_MINUTE',
+    defaultLimit: 240,
+    pathPrefixes: ['/api/webhooks'],
+    methods: ['POST'],
   },
 ]
+
+const POLICIES: MiddlewarePolicy[] = POLICY_DEFS.map((def) => {
+  const limit = envLimit(def.envVar, def.defaultLimit)
+  return {
+    id: def.id,
+    limit,
+    pathPrefixes: def.pathPrefixes,
+    methods: def.methods,
+    limiter: new RouteRateLimiter({
+      id: def.id,
+      maxRequests: limit,
+      windowMs: POLICY_WINDOW_MS,
+    }),
+  }
+})
 
 function findPolicy(pathname: string, method: string): MiddlewarePolicy | null {
   const upperMethod = method.toUpperCase()
@@ -229,6 +288,7 @@ export function checkRequestRateLimit(request: NextRequest): RequestRateLimitRes
 export function rateLimitExceededBody(result: RequestRateLimitResult) {
   return {
     error: 'Rate limit exceeded. Please try again later.',
+    code: RATE_LIMITED_CODE,
     limit: result.limit,
     remaining: result.remaining,
     resetAt: new Date(result.resetAt).toISOString(),

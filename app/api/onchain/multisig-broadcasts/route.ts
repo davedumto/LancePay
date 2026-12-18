@@ -2,8 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
-import { decrypt } from '@/lib/crypto'
-import { submitMultisigPaymentWithRetry } from '@/lib/stellar'
+import { executeApprovedMultisigPayment } from '@/lib/collective-execution'
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  isPayloadTooLarge,
+  payloadTooLargeResponse,
+  readJsonBody,
+} from '@/lib/request-body'
 
 export async function POST(request: NextRequest) {
   try {
@@ -16,7 +21,13 @@ export async function POST(request: NextRequest) {
     const actor = await prisma.user.findUnique({ where: { privyId: claims.userId } })
     if (!actor) return NextResponse.json({ error: 'User not found' }, { status: 404 })
 
-    const body = await request.json().catch(() => ({}))
+    let body: { proposalId?: string } = {}
+    try {
+      body = await readJsonBody(request, DEFAULT_MAX_BODY_BYTES)
+    } catch (error) {
+      if (isPayloadTooLarge(error)) return payloadTooLargeResponse()
+      body = {}
+    }
     const { proposalId } = body
 
     if (!proposalId || typeof proposalId !== 'string' || proposalId.trim().length === 0) {
@@ -95,13 +106,11 @@ export async function POST(request: NextRequest) {
 
     let stellarTxHash: string
     try {
-      const sourceSecretKey = decrypt(proposal.wallet.encryptedSecretKey)
-      stellarTxHash = (await submitMultisigPaymentWithRetry(
-        sourceSecretKey,
-        proposal.destinationAddress,
-        proposal.amountUsdc.toString(),
-        proposal.memo ?? undefined,
-      )).hash
+      stellarTxHash = (await executeApprovedMultisigPayment(proposal.wallet, {
+        destinationAddress: proposal.destinationAddress,
+        amountUsdc: proposal.amountUsdc.toString(),
+        memo: proposal.memo,
+      })).hash
     } catch (error: any) {
       const message = error?.message || 'Failed to broadcast multisig transaction'
 
