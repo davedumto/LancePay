@@ -1,3 +1,4 @@
+import { logger, logError } from "@/lib/logger";
 /**
  * Nigerian Bank Account Verification Service
  * Uses Paystack Resolve Account API to verify Nigerian bank accounts
@@ -50,7 +51,7 @@ export interface BankVerificationResult {
       // Check for Paystack secret key
       const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY;
       if (!paystackSecretKey) {
-        console.error('PAYSTACK_SECRET_KEY not configured');
+        logger.error('PAYSTACK_SECRET_KEY not configured');
         return {
           valid: false,
           error: 'Bank verification service not configured',
@@ -73,7 +74,7 @@ export interface BankVerificationResult {
   
       // Handle API errors
       if (!response.ok || !data.status) {
-        console.error('Paystack API error:', data.message);
+        logger.error('Paystack API error:', data.message);
         if (response.status === 422 || data.message.includes('Could not resolve')) {
           return {
             valid: false,
@@ -99,7 +100,7 @@ export interface BankVerificationResult {
         error: 'Unable to retrieve account information',
       };
     } catch (error) {
-      console.error('Bank verification error:', error);
+      logError(error, { context: 'Bank verification error:' });
       if (error instanceof TypeError && error.message.includes('fetch')) {
         return {
           valid: false,

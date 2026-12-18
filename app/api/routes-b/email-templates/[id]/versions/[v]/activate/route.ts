@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { verifyAuthToken } from '@/lib/auth';
@@ -66,7 +67,7 @@ export async function POST(
 
     return NextResponse.json({ data: updatedTemplate }, { status: 200 });
   } catch (error) {
-    console.error('[EMAIL_TEMPLATE_VERSION_ACTIVATE]', error);
+    logError(error, { context: '[EMAIL_TEMPLATE_VERSION_ACTIVATE]' });
     return NextResponse.json(
       { error: 'Internal Server Error', message: 'An unexpected error occurred.' },
       { status: 500 }

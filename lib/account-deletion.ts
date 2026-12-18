@@ -28,21 +28,111 @@ const CLOSED_DISPUTE_STATUSES = ['resolved', 'closed']
 const PENDING_PAYOUT_BATCH_STATUSES = ['pending', 'processing']
 // WithdrawalTransaction terminal states are "completed" | "failed" | "reversed".
 const PENDING_WITHDRAWAL_STATUSES = ['pending', 'interactive', 'submitted']
+// Escrow is considered active until funds are released or refunded.
+const INACTIVE_ESCROW_STATUSES = ['none', 'released', 'refunded']
+// Multisig proposals that still require action.
+const OPEN_MULTISIG_PROPOSAL_STATUSES = ['pending']
+
+export type DeletionBlockerType =
+  | 'unpaid_invoices'
+  | 'active_disputes'
+  | 'pending_payouts'
+  | 'nonzero_usdc_balance'
+  | 'active_escrow'
+  | 'pending_collective_proposals'
 
 export type DeletionBlocker = {
-  type: 'unpaid_invoices' | 'active_disputes' | 'pending_payouts'
+  type: DeletionBlockerType
   count: number
+  amountUsdc?: string
+}
+
+export type DeletionBlockerGuidance = {
+  type: DeletionBlockerType
+  message: string
 }
 
 type BlockerClient = Pick<
   Prisma.TransactionClient,
-  'invoice' | 'dispute' | 'payoutBatch' | 'withdrawalTransaction'
+  | 'invoice'
+  | 'dispute'
+  | 'payoutBatch'
+  | 'withdrawalTransaction'
+  | 'userWithdrawalBalance'
+  | 'walletSigner'
+  | 'multisigProposal'
 >
+
+function decimalToString(value: unknown): string {
+  if (value === null || value === undefined) return '0'
+  if (typeof value === 'string') return value
+  if (typeof value === 'number') return String(value)
+  if (typeof value === 'object' && value !== null && 'toString' in value) {
+    return (value as { toString: () => string }).toString()
+  }
+  return String(value)
+}
+
+function isPositiveDecimalString(value: string): boolean {
+  const n = Number(value)
+  return Number.isFinite(n) && n > 0
+}
+
+export function buildDeletionBlockerGuidance(blockers: DeletionBlocker[]): DeletionBlockerGuidance[] {
+  return blockers.map((blocker) => {
+    switch (blocker.type) {
+      case 'unpaid_invoices':
+        return {
+          type: blocker.type,
+          message: 'Resolve or cancel unpaid invoices before requesting account deletion.',
+        }
+      case 'active_disputes':
+        return {
+          type: blocker.type,
+          message: 'Wait for active disputes to be resolved before requesting account deletion.',
+        }
+      case 'pending_payouts':
+        return {
+          type: blocker.type,
+          message: 'Wait for pending payouts or withdrawals to finish before requesting account deletion.',
+        }
+      case 'nonzero_usdc_balance':
+        return {
+          type: blocker.type,
+          message: 'Withdraw your remaining USDC balance to an external wallet or bank account before requesting account deletion.',
+        }
+      case 'active_escrow':
+        return {
+          type: blocker.type,
+          message: 'Release or refund funds held in active escrow before requesting account deletion.',
+        }
+      case 'pending_collective_proposals':
+        return {
+          type: blocker.type,
+          message: 'Resolve or remove yourself from collective wallets with open proposals, and transfer any shared funds, before requesting account deletion.',
+        }
+    }
+  })
+}
 
 export async function findDeletionBlockers(db: BlockerClient, userId: string): Promise<DeletionBlocker[]> {
   const partyToInvoice: Prisma.InvoiceWhereInput = { OR: [{ userId }, { clientId: userId }] }
+  const activeEscrowWhere: Prisma.InvoiceWhereInput = {
+    ...partyToInvoice,
+    escrowEnabled: true,
+    NOT: { escrowStatus: { in: INACTIVE_ESCROW_STATUSES } },
+  }
 
-  const [unpaidInvoices, activeDisputes, pendingBatches, pendingWithdrawals] = await Promise.all([
+  const [
+    unpaidInvoices,
+    activeDisputes,
+    pendingBatches,
+    pendingWithdrawals,
+    withdrawalBalance,
+    activeEscrowInvoices,
+    activeEscrowAggregate,
+    signerMemberships,
+  ] = await Promise.all([
     db.invoice.count({
       where: { ...partyToInvoice, status: { in: UNPAID_INVOICE_STATUSES } },
     }),
@@ -59,13 +149,63 @@ export async function findDeletionBlockers(db: BlockerClient, userId: string): P
     db.withdrawalTransaction.count({
       where: { userId, status: { in: PENDING_WITHDRAWAL_STATUSES } },
     }),
+    db.userWithdrawalBalance.findUnique({
+      where: { userId },
+      select: { availableUsdc: true },
+    }),
+    db.invoice.count({
+      where: activeEscrowWhere,
+    }),
+    db.invoice.aggregate({
+      where: activeEscrowWhere,
+      _sum: { amount: true },
+    }),
+    db.walletSigner.findMany({
+      where: { userId },
+      select: { walletId: true },
+    }),
   ])
+
+  const walletIds = [...new Set(signerMemberships.map((m) => m.walletId))]
+  const [pendingCollectiveProposals, pendingCollectiveProposalAggregate] = walletIds.length > 0
+    ? await Promise.all([
+        db.multisigProposal.count({
+          where: { walletId: { in: walletIds }, status: { in: OPEN_MULTISIG_PROPOSAL_STATUSES } },
+        }),
+        db.multisigProposal.aggregate({
+          where: { walletId: { in: walletIds }, status: { in: OPEN_MULTISIG_PROPOSAL_STATUSES } },
+          _sum: { amountUsdc: true },
+        }),
+      ])
+    : [0, { _sum: { amountUsdc: null } } as { _sum: { amountUsdc: null } }]
 
   const blockers: DeletionBlocker[] = []
   if (unpaidInvoices > 0) blockers.push({ type: 'unpaid_invoices', count: unpaidInvoices })
   if (activeDisputes > 0) blockers.push({ type: 'active_disputes', count: activeDisputes })
   const pendingPayouts = pendingBatches + pendingWithdrawals
   if (pendingPayouts > 0) blockers.push({ type: 'pending_payouts', count: pendingPayouts })
+
+  const availableUsdc = decimalToString(withdrawalBalance?.availableUsdc ?? '0')
+  if (isPositiveDecimalString(availableUsdc)) {
+    blockers.push({ type: 'nonzero_usdc_balance', count: 1, amountUsdc: availableUsdc })
+  }
+
+  if (activeEscrowInvoices > 0) {
+    blockers.push({
+      type: 'active_escrow',
+      count: activeEscrowInvoices,
+      amountUsdc: decimalToString(activeEscrowAggregate._sum.amount ?? '0'),
+    })
+  }
+
+  if (pendingCollectiveProposals > 0) {
+    blockers.push({
+      type: 'pending_collective_proposals',
+      count: pendingCollectiveProposals,
+      amountUsdc: decimalToString(pendingCollectiveProposalAggregate._sum.amountUsdc ?? '0'),
+    })
+  }
+
   return blockers
 }
 

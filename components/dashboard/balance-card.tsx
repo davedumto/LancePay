@@ -11,6 +11,8 @@ interface BalanceCardProps {
     usdc?: string | number
     usd?: string | number
     totalValue?: number
+    funded?: boolean
+    walletStatus?: 'activating' | 'active'
     assets?: any[]
   } | null
   isLoading: boolean
@@ -94,7 +96,14 @@ export function BalanceCard({ balance, isLoading, xlmBalance, exchangeRate }: Ba
 
   return (
     <div className="bg-white rounded-2xl border border-brand-border p-6">
-      <p className="text-sm text-brand-gray font-medium mb-1">Total Portfolio Value</p>
+      <div className="flex items-center justify-between mb-1">
+        <p className="text-sm text-brand-gray font-medium">Total Portfolio Value</p>
+        {(balance?.walletStatus === 'activating' || balance?.funded === false) && (
+          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+            Wallet activating
+          </span>
+        )}
+      </div>
       <h2 className="text-4xl font-bold text-brand-black mb-2">
         {displayBalance}
       </h2>

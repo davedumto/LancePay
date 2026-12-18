@@ -9,7 +9,7 @@ vi.mock('@/lib/db', () => ({
   },
 }))
 vi.mock('@/lib/auth', () => ({ verifyAuthToken: vi.fn() }))
-vi.mock('@/lib/authorization', () => ({ isAdminEmail: vi.fn(() => false) }))
+vi.mock('@/lib/authorization', () => ({ isAdmin: vi.fn(() => false), isAdminEmail: vi.fn(() => false) }))
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }))
 
 import { prisma } from '@/lib/db'

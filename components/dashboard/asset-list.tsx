@@ -1,12 +1,14 @@
 /* eslint-disable @next/next/no-img-element */
-import { AssetMetadata } from '@/lib/assets';
+import type { AssetMetadata } from '@/lib/assets';
 
 interface AssetListProps {
     assets: {
         code: string;
         issuer?: string;
         balance: string;
-        value: number;
+        /** Null when the asset has no price source. */
+        value: number | null;
+        isEstimate?: boolean;
         metadata: AssetMetadata;
     }[];
     currency: string;
@@ -60,9 +62,17 @@ export function AssetList({ assets, currency }: AssetListProps) {
                                 {parseFloat(asset.balance).toLocaleString()} {asset.code}
                             </div>
                             <div className="text-xs text-brand-gray">
-                                {/* Simplified currency formatting */}
-                                {currency === 'USD' ? '$' : currency}
-                                {asset.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                {asset.value === null ? (
+                                    'Price unavailable'
+                                ) : (
+                                    <>
+                                        {/* Simplified currency formatting */}
+                                        {asset.isEstimate && '≈ '}
+                                        {currency === 'USD' ? '$' : currency}
+                                        {asset.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        {asset.isEstimate && ' (estimate)'}
+                                    </>
+                                )}
                             </div>
                         </div>
                     </div>

@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import Handlebars from 'handlebars'; 
@@ -72,7 +73,7 @@ export async function POST(
     );
 
   } catch (error) {
-    console.error('[EMAIL_TEMPLATE_PREVIEW_POST]', error);
+    logError(error, { context: '[EMAIL_TEMPLATE_PREVIEW_POST]' });
     return NextResponse.json(
       { error: 'Internal Server Error', message: 'An unexpected error occurred.' },
       { status: 500 }

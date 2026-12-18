@@ -1,5 +1,6 @@
 import crypto, { createHmac } from "crypto";
 import { prisma } from "@/lib/db";
+import { resolveClientIp } from "@/lib/client-ip";
 
 export const AUDIT_SIGNING_SECRET =
   process.env.AUDIT_SIGNING_SECRET || "default-audit-secret-change-in-production";
@@ -10,14 +11,48 @@ interface AuditMetadata {
   [key: string]: unknown;
 }
 
+/**
+ * Recursively sorts object keys so the signed payload is independent of
+ * JSON key order. Arrays keep their order; primitives pass through.
+ */
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalize);
+  }
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(record)
+        .sort()
+        .map((key) => [key, canonicalize(record[key])]),
+    );
+  }
+  return value;
+}
+
+function stableStringify(value: unknown): string {
+  return JSON.stringify(canonicalize(value ?? {}));
+}
+
+/**
+ * Signed payload layout (HMAC-SHA256 keyed by AUDIT_SECRET):
+ *
+ *   `${invoiceId}:${eventType}:${timestamp}:${canonicalJSON(metadata)}`
+ *
+ * - `timestamp` is the event's ISO-8601 `createdAt`, persisted on the
+ *   AuditEvent row by `logAuditEvent` so signatures remain verifiable
+ *   after the fact.
+ * - `canonicalJSON` is `JSON.stringify` over metadata with all object
+ *   keys sorted recursively, so verification does not depend on the key
+ *   order the metadata happened to be stored or retrieved in.
+ */
 export function generateSignature(
   invoiceId: string,
   eventType: string,
   timestamp: string,
   metadata: AuditMetadata | null,
 ): string {
-  const payload = `${invoiceId}:${eventType}:${timestamp}:${JSON.stringify(metadata || {})}`;
-  return createHmac("sha256", AUDIT_SIGNING_SECRET).update(payload).digest("hex");
+
 }
 
 /**
@@ -78,22 +113,46 @@ export async function logAuditEvent(
       actorId,
       metadata: metadata ?? undefined,
       signature,
+      // Persist the exact timestamp that was signed so verifySignature can
+      // reproduce the payload from the stored row.
+      createdAt: new Date(timestamp),
     },
   });
 }
 
 /**
- * Mask an IP address to prevent user tracking
+ * Mask an IP address to prevent user tracking.
+ *
+ * - IPv4 (`a.b.c.d`) keeps the first two octets: `a.b.***.***`
+ * - IPv4-mapped IPv6 (`::ffff:a.b.c.d`) is masked as IPv4
+ * - Other IPv6 addresses keep the first two hextets: `h1:h2:****`
+ * - Anything else is fully masked as `****`
+ *
  * @param ip - IP address to mask
- * @returns Masked IP (e.g., 192.168.***.***) or undefined
+ * @returns Masked IP or undefined for empty input
  */
 function maskIp(ip: string | undefined): string | undefined {
   if (!ip) return undefined;
+
+  const ipv4Mapped = ip.match(/::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (ipv4Mapped) {
+    return maskIp(ipv4Mapped[1]);
+  }
+
   const parts = ip.split(".");
-  if (parts.length === 4) {
+  if (parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p))) {
     return `${parts[0]}.${parts[1]}.***.***`;
   }
-  return undefined;
+
+  if (ip.includes(":")) {
+    const hextets = ip.split(":").filter(Boolean);
+    if (hextets.length >= 2) {
+      return `${hextets[0]}:${hextets[1]}:****`;
+    }
+    return "****";
+  }
+
+  return "****";
 }
 
 /**
@@ -106,6 +165,43 @@ function maskEmail(email: string | undefined): string | undefined {
   const [local, domain] = email.split("@");
   if (!local || !domain) return undefined;
   return `${local.charAt(0)}***@${domain}`;
+}
+
+/** Maximum depth maskSensitiveData will recurse into nested metadata. */
+const MAX_MASK_DEPTH = 5;
+
+/**
+ * Recursively mask PII inside metadata: `ip` fields via maskIp, `userAgent`
+ * fields are blanked, and any string containing `@` is treated as an email
+ * and masked via maskEmail — at every nesting level, including inside arrays.
+ * Depth is capped to stay safe on deeply nested or cyclic structures.
+ */
+function maskNode(value: unknown, depth: number): unknown {
+  if (depth > MAX_MASK_DEPTH) return value;
+
+  if (Array.isArray(value)) {
+    return value.map((item) => maskNode(item, depth + 1));
+  }
+
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (key === "ip" && typeof child === "string") {
+        out[key] = maskIp(child);
+      } else if (key === "userAgent" && typeof child === "string") {
+        out[key] = "***";
+      } else {
+        out[key] = maskNode(child, depth + 1);
+      }
+    }
+    return out;
+  }
+
+  if (typeof value === "string" && value.includes("@")) {
+    return maskEmail(value);
+  }
+
+  return value;
 }
 
 /**
@@ -121,35 +217,13 @@ export function maskSensitiveData(
 ): AuditMetadata | null {
   if (!metadata || isOwner) return metadata;
 
-  const masked = { ...metadata };
-
-  // Mask IP address
-  if (masked.ip) {
-    masked.ip = maskIp(masked.ip as string);
-  }
-
-  // Mask user agent
-  if (masked.userAgent) {
-    masked.userAgent = "***";
-  }
-
-  // Mask any email fields
-  Object.keys(masked).forEach((key) => {
-    const value = masked[key];
-    if (typeof value === "string" && value.includes("@")) {
-      masked[key] = maskEmail(value);
-    }
-  });
-
-  return masked;
+  return maskNode(metadata, 0) as AuditMetadata;
 }
 
 export function extractRequestMetadata(headers: Headers): AuditMetadata {
+  const ip = resolveClientIp(headers);
   return {
-    ip:
-      headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      headers.get("x-real-ip") ||
-      undefined,
+    ip: ip === 'anonymous' ? undefined : ip,
     userAgent: headers.get("user-agent") || undefined,
   };
 }

@@ -19,6 +19,15 @@ jobs:
           node-version: 22
           cache: "npm"
 
+      - name: Verify single package manager
+        run: |
+          for f in pnpm-lock.yaml yarn.lock bun.lock bun.lockb; do
+            if [ -f "$f" ]; then
+              echo "Foreign lockfile $f committed — this repo uses npm (package-lock.json only)"
+              exit 1
+            fi
+          done
+
       - name: Install dependencies
         run: npm ci
 
@@ -77,10 +86,70 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Typecheck
+        run: npm run typecheck
+
       - name: Build
         run: npm run build
         env:
-          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
-          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          # Add other necessary build-time env vars here
+          # Build-time environment variables:
+          # - NEXT_PUBLIC_PRIVY_APP_ID: Required by PrivyProvider and PrivyClient during static page/route optimization.
+          # - PRIVY_APP_SECRET: Placeholder for PrivyClient initialization during route module evaluation.
+          # - DATABASE_URL: Dummy PostgreSQL connection string for Prisma client initialization (avoids exposing production database secrets).
+          # - NEXT_PUBLIC_SITE_URL: Canonical base URL for app metadata and OpenGraph tags.
+          NEXT_PUBLIC_PRIVY_APP_ID: "clerk-disabled-privy-app-id-placeholder"
+          PRIVY_APP_SECRET: "placeholder-privy-app-secret"
+          DATABASE_URL: "postgresql://dummy:dummy@localhost:5432/dummy?sslmode=disable"
+          NEXT_PUBLIC_SITE_URL: "https://lancepay.com"
+
+  contract-exports:
+    name: Contract exports
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Run contract unit tests
+        run: cargo test --workspace
+
+      - name: Build contract WASMs
+        run: cargo build --workspace --target wasm32-unknown-unknown --release
+
+      - name: List exports and reject collisions
+        run: node scripts/check-wasm-exports.mjs
+
+      - name: Test the export parser
+        run: node --test scripts/list-wasm-exports.test.mjs
+
+  coverage:
+    name: Test coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Vitest with coverage
+        run: npm run test:coverage
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitest-coverage
+          path: coverage/
+          retention-days: 14

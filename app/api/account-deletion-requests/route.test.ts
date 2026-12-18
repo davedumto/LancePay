@@ -10,10 +10,13 @@ vi.mock('@/lib/db', () => {
       create: vi.fn(),
       updateMany: vi.fn(),
     },
-    invoice: { count: vi.fn() },
+    invoice: { count: vi.fn(), aggregate: vi.fn() },
     dispute: { count: vi.fn() },
     payoutBatch: { count: vi.fn() },
     withdrawalTransaction: { count: vi.fn() },
+    userWithdrawalBalance: { findUnique: vi.fn() },
+    walletSigner: { findMany: vi.fn() },
+    multisigProposal: { count: vi.fn(), aggregate: vi.fn() },
     notification: { create: vi.fn() },
     $transaction: vi.fn(),
   }
@@ -49,11 +52,39 @@ function pendingRow(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function setBlockerCounts(counts: { invoices?: number; disputes?: number; batches?: number; withdrawals?: number }) {
-  vi.mocked(prisma.invoice.count).mockResolvedValue(counts.invoices ?? 0)
+function setBlockerCounts(counts: {
+  invoices?: number
+  disputes?: number
+  batches?: number
+  withdrawals?: number
+  availableUsdc?: string | number | null
+  activeEscrowInvoices?: number
+  activeEscrowAmount?: string | number | null
+  signerWalletIds?: string[]
+  pendingCollectiveProposals?: number
+  pendingCollectiveAmount?: string | number | null
+}) {
+  vi.mocked(prisma.invoice.count).mockImplementation((async (args: { where?: Record<string, unknown> }) => {
+    const where = args?.where as { escrowEnabled?: boolean } | undefined
+    if (where?.escrowEnabled === true) return counts.activeEscrowInvoices ?? 0
+    return counts.invoices ?? 0
+  }) as never)
+  vi.mocked(prisma.invoice.aggregate).mockResolvedValue({ _sum: { amount: counts.activeEscrowAmount ?? null } } as never)
   vi.mocked(prisma.dispute.count).mockResolvedValue(counts.disputes ?? 0)
   vi.mocked(prisma.payoutBatch.count).mockResolvedValue(counts.batches ?? 0)
   vi.mocked(prisma.withdrawalTransaction.count).mockResolvedValue(counts.withdrawals ?? 0)
+  vi.mocked(prisma.userWithdrawalBalance.findUnique).mockResolvedValue(
+    counts.availableUsdc === undefined || counts.availableUsdc === null
+      ? null
+      : ({ availableUsdc: counts.availableUsdc } as never),
+  )
+  vi.mocked(prisma.walletSigner.findMany).mockResolvedValue(
+    (counts.signerWalletIds ?? []).map((walletId) => ({ walletId })) as never,
+  )
+  vi.mocked(prisma.multisigProposal.count).mockResolvedValue(counts.pendingCollectiveProposals ?? 0)
+  vi.mocked(prisma.multisigProposal.aggregate).mockResolvedValue(
+    { _sum: { amountUsdc: counts.pendingCollectiveAmount ?? null } } as never,
+  )
 }
 
 beforeEach(() => {
@@ -151,6 +182,9 @@ describe('POST /api/account-deletion-requests', () => {
     expect(res.status).toBe(409)
     const body = await res.json()
     expect(body.blockers).toEqual([{ type: 'unpaid_invoices', count: 2 }])
+    expect(body.guidance).toEqual([
+      { type: 'unpaid_invoices', message: expect.stringContaining('unpaid invoices') },
+    ])
     expect(prisma.accountDeletionRequest.create).not.toHaveBeenCalled()
     expect(prisma.notification.create).not.toHaveBeenCalled()
     expect(sendAccountDeletionScheduledEmail).not.toHaveBeenCalled()
@@ -160,24 +194,74 @@ describe('POST /api/account-deletion-requests', () => {
     setBlockerCounts({ disputes: 1 })
     const res = await POST(makeRequest('POST'))
     expect(res.status).toBe(409)
-    expect((await res.json()).blockers).toEqual([{ type: 'active_disputes', count: 1 }])
+    const body = await res.json()
+    expect(body.blockers).toEqual([{ type: 'active_disputes', count: 1 }])
+    expect(body.guidance[0]).toMatchObject({ type: 'active_disputes' })
   })
 
   it('blocks deletion while payouts or withdrawals are pending', async () => {
     setBlockerCounts({ batches: 1, withdrawals: 2 })
     const res = await POST(makeRequest('POST'))
     expect(res.status).toBe(409)
-    expect((await res.json()).blockers).toEqual([{ type: 'pending_payouts', count: 3 }])
+    const body = await res.json()
+    expect(body.blockers).toEqual([{ type: 'pending_payouts', count: 3 }])
+    expect(body.guidance[0]).toMatchObject({ type: 'pending_payouts' })
+  })
+
+  it('blocks deletion when USDC balance is non-zero and returns withdrawal guidance', async () => {
+    setBlockerCounts({ availableUsdc: '12.5000000' })
+    const res = await POST(makeRequest('POST'))
+    expect(res.status).toBe(409)
+    const body = await res.json()
+    expect(body.blockers).toEqual([{ type: 'nonzero_usdc_balance', count: 1, amountUsdc: '12.5000000' }])
+    expect(body.guidance).toEqual([
+      { type: 'nonzero_usdc_balance', message: expect.stringContaining('Withdraw your remaining USDC balance') },
+    ])
+  })
+
+  it('blocks deletion when the user has an active escrow invoice', async () => {
+    setBlockerCounts({ activeEscrowInvoices: 1, activeEscrowAmount: '250.00' })
+    const res = await POST(makeRequest('POST'))
+    expect(res.status).toBe(409)
+    const body = await res.json()
+    expect(body.blockers).toEqual([{ type: 'active_escrow', count: 1, amountUsdc: '250.00' }])
+    expect(body.guidance[0]).toMatchObject({ type: 'active_escrow' })
+  })
+
+  it('blocks deletion when the user belongs to a collective wallet with open proposals', async () => {
+    setBlockerCounts({ signerWalletIds: ['wallet-1'], pendingCollectiveProposals: 2, pendingCollectiveAmount: '80.00' })
+    const res = await POST(makeRequest('POST'))
+    expect(res.status).toBe(409)
+    const body = await res.json()
+    expect(body.blockers).toEqual([{ type: 'pending_collective_proposals', count: 2, amountUsdc: '80.00' }])
+    expect(body.guidance).toEqual([
+      { type: 'pending_collective_proposals', message: expect.stringContaining('collective wallets') },
+    ])
   })
 
   it('reports every blocking category at once', async () => {
-    setBlockerCounts({ invoices: 1, disputes: 1, withdrawals: 1 })
+    setBlockerCounts({
+      invoices: 1,
+      disputes: 1,
+      withdrawals: 1,
+      availableUsdc: '5.00',
+      activeEscrowInvoices: 1,
+      activeEscrowAmount: '100.00',
+      signerWalletIds: ['wallet-1'],
+      pendingCollectiveProposals: 1,
+      pendingCollectiveAmount: '40.00',
+    })
     const res = await POST(makeRequest('POST'))
-    expect((await res.json()).blockers).toEqual([
+    const body = await res.json()
+    expect(body.blockers).toEqual([
       { type: 'unpaid_invoices', count: 1 },
       { type: 'active_disputes', count: 1 },
       { type: 'pending_payouts', count: 1 },
+      { type: 'nonzero_usdc_balance', count: 1, amountUsdc: '5.00' },
+      { type: 'active_escrow', count: 1, amountUsdc: '100.00' },
+      { type: 'pending_collective_proposals', count: 1, amountUsdc: '40.00' },
     ])
+    expect(body.guidance).toHaveLength(6)
   })
 
   it('checks blockers using the real status fields, scoped to the user', async () => {
@@ -197,6 +281,32 @@ describe('POST /api/account-deletion-requests', () => {
     expect(prisma.withdrawalTransaction.count).toHaveBeenCalledWith({
       where: { userId: 'user-1', status: { in: ['pending', 'interactive', 'submitted'] } },
     })
+    expect(prisma.userWithdrawalBalance.findUnique).toHaveBeenCalledWith({
+      where: { userId: 'user-1' },
+      select: { availableUsdc: true },
+    })
+    expect(prisma.invoice.count).toHaveBeenCalledWith({
+      where: { ...party, escrowEnabled: true, NOT: { escrowStatus: { in: ['none', 'released', 'refunded'] } } },
+    })
+    expect(prisma.walletSigner.findMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1' },
+      select: { walletId: true },
+    })
+  })
+
+  it('allows deletion when balance is zero and escrow/collective proposals are clean', async () => {
+    vi.mocked(prisma.accountDeletionRequest.create).mockResolvedValue(pendingRow() as never)
+    setBlockerCounts({
+      availableUsdc: '0',
+      activeEscrowInvoices: 0,
+      signerWalletIds: ['wallet-1'],
+      pendingCollectiveProposals: 0,
+    })
+
+    const res = await POST(makeRequest('POST'))
+
+    expect(res.status).toBe(202)
+    expect(prisma.accountDeletionRequest.create).toHaveBeenCalled()
   })
 
   it('returns 409 with the existing request when one is already pending', async () => {

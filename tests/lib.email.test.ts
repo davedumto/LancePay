@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   send: vi.fn(),
   loggerError: vi.fn(),
+  loggerWarn: vi.fn(),
+  loggerInfo: vi.fn(),
+  logError: vi.fn(),
 }))
 
 vi.mock('resend', () => ({
@@ -12,7 +15,12 @@ vi.mock('resend', () => ({
 }))
 
 vi.mock('@/lib/logger', () => ({
-  logger: { error: mocks.loggerError },
+  logger: {
+    error: mocks.loggerError,
+    warn: mocks.loggerWarn,
+    info: mocks.loggerInfo,
+  },
+  logError: mocks.logError,
 }))
 
 import { sendEmail } from '@/lib/email'
@@ -60,12 +68,10 @@ describe('sendEmail configuration', () => {
   it('logs the rendered email instead of calling Resend in development', async () => {
     process.env.NODE_ENV = 'development'
     delete process.env.RESEND_API_KEY
-    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {})
 
     await expect(sendEmail(params)).resolves.toEqual({ success: false, reason: 'development' })
-    expect(consoleLog).toHaveBeenCalledWith(params.html)
+    expect(mocks.loggerInfo).toHaveBeenCalledWith(params.html)
     expect(mocks.send).not.toHaveBeenCalled()
-    consoleLog.mockRestore()
   })
 
   it('returns a provider failure result when Resend rejects the send', async () => {
