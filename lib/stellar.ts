@@ -46,7 +46,11 @@ export type StellarError =
   | { type: "invalid_address"; message: string }
   | { type: "network_error"; message: string }
   | { type: "payment_failed"; message: string }
-  | { type: "insufficient_funds"; message: string };
+  | { type: "insufficient_funds"; message: string }
+  | { type: "no_destination"; message: string }
+  | { type: "no_trustline"; message: string }
+  | { type: "line_full"; message: string }
+  | { type: "slippage_exceeded"; message: string };
 
 /**
  * Horizon result codes carried alongside a Stellar error.
@@ -442,6 +446,63 @@ function toStellarError(
 }
 
 /**
+ * Horizon operation result codes with a dedicated StellarError type. Any code
+ * not listed here is reported as `payment_failed`.
+ */
+const PAYMENT_OPERATION_ERRORS: Record<string, StellarError> = {
+  op_underfunded: {
+    type: "insufficient_funds",
+    message: "The source account does not have enough funds to cover this payment.",
+  },
+  op_no_destination: {
+    type: "no_destination",
+    message: "The recipient Stellar account does not exist or has not been funded.",
+  },
+  op_no_trust: {
+    type: "no_trustline",
+    message: "The recipient does not have a trustline for this asset.",
+  },
+  op_line_full: {
+    type: "line_full",
+    message: "The payment would exceed the recipient's trustline limit for this asset.",
+  },
+  op_over_source_max: {
+    type: "slippage_exceeded",
+    message: "The path payment would cost more than the maximum send amount.",
+  },
+};
+
+/**
+ * Translate a failed payment submission into a typed StellarOperationError.
+ * Shared by every payment builder so a given result code always surfaces as
+ * the same error type. Errors that are already typed pass through unchanged.
+ *
+ * @param fallbackMessage Message used when the result code is not mapped; the
+ *   raw code is appended when Horizon returned one.
+ */
+function translatePaymentError(
+  err: unknown,
+  fallbackMessage: string,
+): StellarOperationError {
+  if (err instanceof StellarOperationError) return err;
+
+  // Operations before the failing one report op_success, so skip past them.
+  const failedCode = extractResultCodes(err).ops?.find(
+    (code) => code !== "op_success",
+  );
+  if (failedCode && Object.hasOwn(PAYMENT_OPERATION_ERRORS, failedCode)) {
+    const { type, message } = PAYMENT_OPERATION_ERRORS[failedCode];
+    return toStellarError(type, message, err);
+  }
+
+  return toStellarError(
+    "payment_failed",
+    failedCode ? `${fallbackMessage} Reason: ${failedCode}` : fallbackMessage,
+    err,
+  );
+}
+
+/**
  * Send USDC payment from one Stellar account to another
  * @param fromPublicKey Sender public key
  * @param fromSecretKey Sender secret key
@@ -449,8 +510,8 @@ function toStellarError(
  * @param amount Amount of USDC to send (string)
  * @param memo Optional transaction memo. Stellar text memos are limited to
  *   28 UTF-8 bytes; longer memos are truncated on a code-point boundary (a
- *   multi-byte character or emoji is never split), and a `console.warn` is
- *   emitted so the truncation is visible to operators.
+ *   multi-byte character or emoji is never split), and a warning is
+ *   logged so the truncation is visible to operators.
  * @returns StellarPaymentResult — `confirmed` with the transaction hash, or
  *   `pending_confirmation` when a submission timeout left the outcome
  *   unresolved after the 30 second reconciliation window
@@ -463,7 +524,7 @@ export async function sendUSDCPayment(
   amount: string,
   memo?: string,
   feeOverride?: string,
-): Promise<string> {
+): Promise<StellarPaymentResult> {
   const dest = validateDestination(toPublicKey);
 
   try {
@@ -497,24 +558,7 @@ export async function sendUSDCPayment(
     return await submitAndConfirm(transaction);
   } catch (err: unknown) {
     logError(err, { context: "Error sending USDC payment:" });
-
-    if (err instanceof StellarOperationError) {
-      throw err;
-    }
-
-    // Type-safe extraction
-    let message = "Failed to send USDC payment.";
-
-    if (err && typeof err === "object") {
-      const stellarError = err as StellarErrorResponse;
-      const opsMessage =
-        stellarError.response?.data?.extras?.result_codes?.operations?.[0];
-      if (opsMessage) {
-        message = opsMessage;
-      }
-    }
-
-    throw toStellarError("payment_failed", message, err);
+    throw translatePaymentError(err, "Failed to send USDC payment.");
   }
 }
 
@@ -549,6 +593,7 @@ export async function debitDelegatedUSDC(
   toPublicKey: string,
   amount: string,
   memo?: string,
+  feeOverride?: string,
 ): Promise<StellarPaymentResult> {
   if (!isValidStellarAddress(fromPublicKey)) {
     throw new StellarOperationError("invalid_address", "Invalid Stellar address.");
@@ -587,28 +632,7 @@ export async function debitDelegatedUSDC(
     return await submitAndConfirm(transaction);
   } catch (err: unknown) {
     logError(err, { context: "Error debiting delegated USDC withdrawal:" });
-
-    if (err instanceof StellarOperationError) {
-      throw err;
-    }
-
-    const stellarError = err as StellarErrorResponse;
-    const opsMessage =
-      stellarError?.response?.data?.extras?.result_codes?.operations?.[0];
-
-    if (opsMessage === "op_underfunded") {
-      throw toStellarError(
-        "insufficient_funds",
-        "Wallet does not have enough USDC to cover this withdrawal.",
-        err,
-      );
-    }
-
-    throw toStellarError(
-      "payment_failed",
-      opsMessage || "Failed to debit withdrawal from Stellar wallet.",
-      err,
-    );
+    throw translatePaymentError(err, "Failed to debit withdrawal from Stellar wallet.");
   }
 }
 
@@ -761,23 +785,7 @@ export async function issueSoulboundBadge(
     return result.hash;
   } catch (err: unknown) {
     logError(err, { context: "Error issuing soulbound badge:" });
-
-    if (err instanceof StellarOperationError) {
-      throw err;
-    }
-
-    let message = "Failed to issue soulbound badge.";
-
-    if (err && typeof err === "object") {
-      const stellarError = err as StellarErrorResponse;
-      const opsMessage =
-        stellarError.response?.data?.extras?.result_codes?.operations?.[0];
-      if (opsMessage) {
-        message = `${message} Reason: ${opsMessage}`;
-      }
-    }
-
-    throw toStellarError("payment_failed", message, err);
+    throw translatePaymentError(err, "Failed to issue soulbound badge.");
   }
 }
 
@@ -1132,9 +1140,64 @@ export interface PathPaymentQuote {
   path: Asset[];
 }
 
+/** Default tolerance for `sendMax` above the quoted source amount (1%). */
+export const DEFAULT_PATH_PAYMENT_SLIPPAGE_BPS = 100;
+
+/** Path records requested per quote (Horizon's maximum page size). */
+const STRICT_RECEIVE_PATH_LIMIT = 200;
+
+const BPS_DENOMINATOR = BigInt(10_000);
+
+/**
+ * Convert a Stellar decimal amount to stroops so amounts are compared exactly.
+ */
+function amountToStroops(amount: string): bigint {
+  const match = /^(\d+)(?:\.(\d{1,7}))?$/.exec(amount);
+  if (!match) {
+    throw new StellarOperationError("payment_failed", `Invalid Stellar amount: ${amount}`);
+  }
+  return BigInt(match[1] + (match[2] ?? "").padEnd(7, "0"));
+}
+
+/**
+ * Reject a `sendMax` that cannot satisfy the quote, or that leaves more room
+ * above it than the slippage tolerance allows.
+ */
+function assertSendMaxWithinSlippage(
+  sendMax: string,
+  quotedSourceAmount: string,
+  slippageBps: number,
+): void {
+  if (!Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps > 10_000) {
+    throw new StellarOperationError(
+      "payment_failed",
+      "Slippage tolerance must be a whole number of basis points between 0 and 10000.",
+    );
+  }
+
+  const max = amountToStroops(sendMax);
+  const quoted = amountToStroops(quotedSourceAmount);
+
+  if (max < quoted) {
+    throw new StellarOperationError(
+      "slippage_exceeded",
+      `Maximum send amount ${sendMax} is below the quoted source amount ${quotedSourceAmount}.`,
+    );
+  }
+  if (max * BPS_DENOMINATOR > quoted * (BPS_DENOMINATOR + BigInt(slippageBps))) {
+    throw new StellarOperationError(
+      "slippage_exceeded",
+      `Maximum send amount ${sendMax} exceeds the quoted source amount ${quotedSourceAmount} by more than ${slippageBps} basis points.`,
+    );
+  }
+}
+
 /**
  * Calculate the required send amount for a strict-receive path payment
- * Queries Horizon's strict_receive_paths endpoint to find the best conversion path
+ * Queries Horizon's strict_receive_paths endpoint and picks the path with the
+ * lowest source amount. The network fee is charged per operation, not per hop,
+ * so it is the same for every candidate and does not affect the choice; equal
+ * amounts are settled in favour of the path with fewer hops.
  * @param sourceAsset The asset to send (e.g., XLM, EURT)
  * @param destinationAsset The asset to receive (e.g., USDC)
  * @param destinationAmount The exact amount to receive
@@ -1152,18 +1215,35 @@ export async function calculateStrictReceivePath(
     // Query Horizon for strict receive paths using source account
     const pathsCallBuilder = server
       .strictReceivePaths(sourcePublicKey, destinationAsset, destinationAmount)
-      .limit(1);
+      .limit(STRICT_RECEIVE_PATH_LIMIT);
 
     const pathsResponse = await withHorizonReadRetry(() => pathsCallBuilder.call());
 
-    if (pathsResponse.records.length === 0) {
+    // Horizon returns paths from every asset the source account holds, and
+    // amounts are only comparable within the asset being sent.
+    const candidates = pathsResponse.records.filter((record) =>
+      record.source_asset_type === "native"
+        ? sourceAsset.isNative()
+        : !sourceAsset.isNative() &&
+          record.source_asset_code === sourceAsset.getCode() &&
+          record.source_asset_issuer === sourceAsset.getIssuer(),
+    );
+
+    if (candidates.length === 0) {
       throw new StellarOperationError(
         "payment_failed",
         "No path found for this asset pair. The destination asset may not have sufficient liquidity on the DEX.",
       );
     }
 
-    const bestPath = pathsResponse.records[0];
+    const bestPath = candidates.reduce((best, candidate) => {
+      const bestAmount = amountToStroops(best.source_amount);
+      const candidateAmount = amountToStroops(candidate.source_amount);
+      if (candidateAmount !== bestAmount) {
+        return candidateAmount < bestAmount ? candidate : best;
+      }
+      return candidate.path.length < best.path.length ? candidate : best;
+    });
 
     return {
       sourceAsset,
@@ -1191,6 +1271,21 @@ export async function calculateStrictReceivePath(
   }
 }
 
+export interface PathPaymentOptions {
+  /** Text memo, e.g. the invoice reference (see sanitizeStellarTextMemo). */
+  memo?: string;
+  /**
+   * Quote to check `sendMax` against. A fresh one is requested from Horizon
+   * when omitted.
+   */
+  quote?: PathPaymentQuote;
+  /**
+   * How far `sendMax` may exceed the quoted source amount, in basis points.
+   * Defaults to DEFAULT_PATH_PAYMENT_SLIPPAGE_BPS.
+   */
+  slippageBps?: number;
+}
+
 /**
  * Send a path payment with strict receive
  * Allows paying with one asset (e.g., XLM, EURT) while recipient receives exact amount in another asset (e.g., USDC)
@@ -1200,9 +1295,12 @@ export async function calculateStrictReceivePath(
  * @param sendMax Maximum amount willing to send
  * @param destAsset Asset recipient will receive
  * @param destAmount Exact amount recipient will receive
- * @param path Optional array of assets to use as conversion path
+ * @param path Optional array of assets to use as conversion path; defaults to
+ *   the quoted path
+ * @param options Optional memo, quote and slippage tolerance
  * @returns transaction hash
- * @throws StellarError
+ * @throws StellarOperationError with type "slippage_exceeded" when sendMax is
+ *   below the quoted source amount or above it by more than the tolerance
  */
 export async function sendPathPayment(
   fromSecretKey: string,
@@ -1213,11 +1311,37 @@ export async function sendPathPayment(
   destAmount: string,
   path?: Asset[],
   feeOverride?: string,
+  options: PathPaymentOptions = {},
 ): Promise<string> {
   const dest = validateDestination(toPublicKey);
 
   try {
     const senderKeypair = Keypair.fromSecret(fromSecretKey);
+
+    const quote =
+      options.quote ??
+      (await calculateStrictReceivePath(
+        sendAsset,
+        destAsset,
+        destAmount,
+        senderKeypair.publicKey(),
+      ));
+    if (
+      !quote.sourceAsset.equals(sendAsset) ||
+      !quote.destinationAsset.equals(destAsset) ||
+      amountToStroops(quote.destinationAmount) !== amountToStroops(destAmount)
+    ) {
+      throw new StellarOperationError(
+        "payment_failed",
+        "The supplied quote does not match this path payment.",
+      );
+    }
+    assertSendMaxWithinSlippage(
+      sendMax,
+      quote.sourceAmount,
+      options.slippageBps ?? DEFAULT_PATH_PAYMENT_SLIPPAGE_BPS,
+    );
+
     const account = await server.loadAccount(senderKeypair.publicKey());
     const fee = await transactionFee(feeOverride, 'path_payment');
 
@@ -1232,12 +1356,17 @@ export async function sendPathPayment(
           destination: dest.baseAccount,
           destAsset,
           destAmount,
-          path: path || [],
+          path: path ?? quote.path,
         }),
       )
       .setTimeout(30);
 
-    applyDestinationMemo(builder, dest, null);
+    const sanitizedMemo = sanitizeStellarTextMemo(options.memo);
+    if (sanitizedMemo.truncated) {
+      logger.warn({ toPublicKey }, "Stellar memo truncated to 28 UTF-8 bytes");
+    }
+    applyDestinationMemo(builder, dest, sanitizedMemo.text);
+
     const transaction = builder.build();
 
     transaction.sign(senderKeypair);
@@ -1247,23 +1376,7 @@ export async function sendPathPayment(
     return txResult.hash;
   } catch (err: unknown) {
     logError(err, { context: "Error sending path payment:" });
-
-    if (err instanceof StellarOperationError) {
-      throw err;
-    }
-
-    let message = "Failed to send path payment.";
-
-    if (err && typeof err === "object") {
-      const stellarError = err as StellarErrorResponse;
-      const opsMessage =
-        stellarError.response?.data?.extras?.result_codes?.operations?.[0];
-      if (opsMessage) {
-        message = `${message} Reason: ${opsMessage}`;
-      }
-    }
-
-    throw toStellarError("payment_failed", message, err);
+    throw translatePaymentError(err, "Failed to send path payment.");
   }
 }
 
@@ -1361,7 +1474,7 @@ export async function submitMultisigPaymentWithRetry(
   maxRetries: number = MULTISIG_BROADCAST_MAX_SEQUENCE_RETRIES,
   feeOverride?: string,
   retryOptions?: MultisigRetryOptions,
-): Promise<string> {
+): Promise<StellarPaymentResult> {
   const dest = validateDestination(destinationAddress);
 
   const sourceKeypair = Keypair.fromSecret(sourceSecretKey);
@@ -1421,21 +1534,11 @@ export async function submitMultisigPaymentWithRetry(
 
     logger.error({ detail: lastError }, "Error broadcasting multisig payment:");
 
-    if (lastError instanceof StellarOperationError) {
-      throw lastError;
-    }
-
-    let message = "Failed to broadcast multisig payment.";
-    if (lastError && typeof lastError === "object") {
-      const opsMessage = extractResultCodes(lastError).ops?.[0];
-      if (opsMessage) {
-        message = opsMessage;
-      } else if (isSequenceCollisionError(lastError)) {
-        message =
-          "Sequence-number collision persisted after retrying; try broadcasting again.";
-      }
-    }
-
-    throw toStellarError("payment_failed", message, lastError);
+    throw translatePaymentError(
+      lastError,
+      isSequenceCollisionError(lastError)
+        ? "Sequence-number collision persisted after retrying; try broadcasting again."
+        : "Failed to broadcast multisig payment.",
+    );
   });
 }
