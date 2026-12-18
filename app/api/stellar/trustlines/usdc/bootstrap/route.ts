@@ -14,6 +14,7 @@ import { logger } from '@/lib/logger'
 import { verifyAuthToken } from '@/lib/auth'
 import { getFundingKeypair } from '@/lib/stellar-funding'
 import { HORIZON_URL, STELLAR_NETWORK } from '@/lib/stellar'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 const bootstrapSchema = z.object({
   walletAddress: z
@@ -79,26 +80,23 @@ export function isRetryableHorizonError(err: unknown): boolean {
  * - Rejects bootstrap for wallets that already carry an active USDC trustline.
  * - Treats Horizon submission failures as retryable and stores an idempotent sentinel.
  */
-export async function POST(request: NextRequest) {
-  try {
+export const POST = withApiErrors(async (request: NextRequest) => {
     const user = await getAuthenticatedUser(request)
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, { status: 401 })
+      throw AppError.unauthorized()
     }
 
     let body: unknown
     try {
       body = await request.json()
     } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+      throw AppError.badRequest('Invalid JSON body')
     }
 
     const parsed = bootstrapSchema.safeParse(body)
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: 'Invalid request body', details: parsed.error.flatten().fieldErrors },
-        { status: 400 },
-      )
+      throw new AppError(400, 'VALIDATION_FAILED', 'Invalid request body',
+        parsed.error.flatten().fieldErrors as Record<string, unknown>)
     }
 
     const { walletAddress } = parsed.data
@@ -111,14 +109,9 @@ export async function POST(request: NextRequest) {
     })
 
     if (existingBootstrap && existingBootstrap.status === 'success') {
-      return NextResponse.json(
-        {
-          error: `Wallet ${walletAddress} already carries an active USDC trustline`,
-          code: 'TRUSTLINE_ALREADY_EXISTS',
-          txHash: existingBootstrap.txHash,
-        },
-        { status: 409 },
-      )
+      throw new AppError(409, 'TRUSTLINE_ALREADY_EXISTS',
+        `Wallet ${walletAddress} already carries an active USDC trustline`, undefined,
+        { txHash: existingBootstrap.txHash })
     }
 
     // 2. Query on-chain Horizon account to check if trustline already exists
@@ -148,13 +141,8 @@ export async function POST(request: NextRequest) {
             },
           })
         }
-        return NextResponse.json(
-          {
-            error: `Wallet ${walletAddress} already carries an active USDC trustline`,
-            code: 'TRUSTLINE_ALREADY_EXISTS',
-          },
-          { status: 409 },
-        )
+        throw new AppError(409, 'TRUSTLINE_ALREADY_EXISTS',
+          `Wallet ${walletAddress} already carries an active USDC trustline`)
       }
     } catch (loadErr: unknown) {
       // If account not found or network error, let subsequent submission handle
@@ -261,20 +249,13 @@ export async function POST(request: NextRequest) {
         'Horizon trustline bootstrap failed (sentinel saved for retry)',
       )
 
-      return NextResponse.json(
+      throw new AppError(503, 'HORIZON_SUBMISSION_RETRYABLE',
+        'Horizon trustline submission failed; marked as retryable', undefined,
         {
-          error: 'Horizon trustline submission failed; marked as retryable',
-          code: 'HORIZON_SUBMISSION_RETRYABLE',
+          details: errMsg,
           retryable: isRetryable,
           sentinelId: sentinel.id,
           retryCount: sentinel.retryCount + 1,
-          details: errMsg,
-        },
-        { status: 503 },
-      )
+        })
     }
-  } catch (error) {
-    logger.error({ err: error }, 'POST /api/stellar/trustlines/usdc/bootstrap error')
-    return NextResponse.json({ error: 'Failed to bootstrap trustline' }, { status: 500 })
-  }
-}
+})

@@ -1,8 +1,42 @@
 # FreelancerPay402
 ## Technical Documentation & Integration Guide
 
+> **STATUS: Vision / Proposal — not a description of shipped code.**
+>
+> This document was written in December 2025 as the original product
+> vision ("FreelancerPay402") before the codebase became **LancePay**. The
+> x402 protocol, Base chain, and Coinbase CDP facilitator described below
+> have **no implementation** in `app/`, `lib/`, or `contracts/`. Do not
+> start work from this document assuming the described APIs exist — check
+> the implementation-status table below and the real code first.
+>
+> See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the actual system
+> map and [`docs/modules/`](docs/modules/README.md) for the implemented
+> module guide.
+
 **Version:** 1.0  
-**Date:** December 2025
+**Date:** December 2025  
+**Last reviewed:** see git history — status block added to prevent
+contributors building unimplemented features.
+
+---
+
+# Implementation Status (added post-hoc)
+
+| Capability described in this doc | Status | Where it actually lives (if anywhere) |
+| -------------------------------- | ------ | ------------------------------------- |
+| Invoice creation & payment links | ✅ Exists | `app/api/invoices`, `app/(dashboard)/dashboard/invoices` |
+| Public payment page | ✅ Exists (different design) | `app/pay/[invoiceId]/page.tsx`, `app/api/pay` — card via MoonPay widget, not x402 |
+| Freelancer dashboard, balances | ✅ Exists | `app/(dashboard)/dashboard` |
+| NGN bank withdrawals | ✅ Exists | `app/api/withdrawals`, `app/api/webhooks/offramp` — see `docs/WITHDRAWAL_STATE_MACHINE.md` |
+| Milestone escrow | ✅ Exists (different chain/design) | `contracts/crates/milestone-escrow` (Soroban), `app/api/invoices/[id]/escrow-timeline` |
+| Self-custody Stellar wallets + USDC | ✅ Exists | `lib/stellar.ts`, Privy embedded wallets |
+| Fiat on/off-ramps | ✅ Exists | MoonPay/Transak on-ramp, Yellow Card off-ramp |
+| x402 protocol settlement | ❌ Dropped / unimplemented | No code in `app/`, `lib/`, or `contracts/`; settlement today is MoonPay webhook + Stellar USDC |
+| Base (Coinbase L2) | ❌ Dropped | Product settled on Stellar instead |
+| Coinbase CDP facilitator | ❌ Dropped | Replaced by direct provider integrations |
+| "FreelancerPay402" branding/API (`FreelancerPay402.init`) | ❌ Dropped | Product is LancePay; no such client SDK exists |
+| Platform-integration SDK for marketplaces | 🔜 Planned | No `sdk/` package exists yet |
 
 ---
 

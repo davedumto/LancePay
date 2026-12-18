@@ -66,6 +66,8 @@ For contributors and developers:
 - **[CONTRIBUTING.md](./CONTRIBUTING.md)** — How to contribute to this project
 - **[Code Style Guide](./docs/CODE_STYLE.md)** — Code standards and best practices
 - **[Module Architecture](./docs/MODULES.md)** — Architecture guide covering app routes, components, hooks, and lib domain services
+- **[Architecture](./docs/ARCHITECTURE.md)** — Codebase map and cross-cutting flows
+- **[what-I-am-building.md](./what-I-am-building.md)** — ⚠️ Original product *vision* doc (FreelancerPay402/x402). **Not implemented as written** — see the implementation-status table at the top of the file before relying on it.
 
 ---
 

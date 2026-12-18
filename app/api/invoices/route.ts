@@ -5,17 +5,18 @@ import { verifyAuthToken } from '@/lib/auth'
 import { withInvoiceNumberRetry } from '@/lib/utils'
 import { sendInvoiceToClient } from '@/lib/email'
 import { createInvoiceSchema } from '@/lib/validations'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
-export async function GET(request: NextRequest) {
+export const GET = withApiErrors(async (request: NextRequest) => {
   const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
   const claims = await verifyAuthToken(authToken || '')
   if (!claims) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    throw AppError.unauthorized()
   }
 
   const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
   if (!user) {
-    return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    throw AppError.notFound('User not found')
   }
 
   const invoices = await prisma.invoice.findMany({
@@ -43,33 +44,31 @@ export async function GET(request: NextRequest) {
       amount: Number(inv.amount),
     })),
   })
-}
+})
 
-export async function POST(request: NextRequest) {
+export const POST = withApiErrors(async (request: NextRequest) => {
   const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
   const claims = await verifyAuthToken(authToken || '')
   if (!claims) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    throw AppError.unauthorized()
   }
 
   const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
   if (!user) {
-    return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    throw AppError.notFound('User not found')
   }
 
   let body: unknown
   try {
     body = await request.json()
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    throw AppError.badRequest('Invalid JSON body')
   }
 
   const parsed = createInvoiceSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid request body', details: parsed.error.flatten().fieldErrors },
-      { status: 400 },
-    )
+    throw new AppError(400, 'VALIDATION_FAILED', 'Invalid request body',
+      parsed.error.flatten().fieldErrors as Record<string, unknown>)
   }
   const { clientEmail, clientName, description, amount, currency, dueDate } = parsed.data
 
@@ -123,4 +122,4 @@ export async function POST(request: NextRequest) {
     },
     { status: 201 },
   )
-}
+})

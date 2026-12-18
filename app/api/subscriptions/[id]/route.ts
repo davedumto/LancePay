@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
 import { billingPeriodStart } from '@/lib/proration'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 const SELECT_FIELDS = {
   id: true,
@@ -26,26 +27,25 @@ const SELECT_FIELDS = {
  * Fetch a single subscription by ID, restricted to the authenticated owner.
  * Includes current billing period information.
  */
-export async function GET(
+export const GET = withApiErrors(async (
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
-) {
-  try {
+) => {
     const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
-    if (!authToken) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!authToken) throw AppError.unauthorized()
 
     const claims = await verifyAuthToken(authToken)
-    if (!claims) return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
+    if (!claims) throw AppError.unauthorized('Invalid token')
 
     const user = await prisma.user.findUnique({
       where: { privyId: claims.userId },
       select: { id: true },
     })
-    if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    if (!user) throw AppError.notFound('User not found')
 
     const { id } = await params
     if (!id || !id.trim()) {
-      return NextResponse.json({ error: 'Subscription ID is required' }, { status: 400 })
+      throw AppError.badRequest('Subscription ID is required')
     }
 
     const subscription = await prisma.subscription.findFirst({
@@ -55,7 +55,7 @@ export async function GET(
 
     if (!subscription) {
       // Return 404 for non-existent or non-owned subscriptions (not 403) to avoid leaking existence
-      return NextResponse.json({ error: 'Subscription not found' }, { status: 404 })
+      throw AppError.notFound('Subscription not found')
     }
 
     // Calculate current billing period
@@ -97,8 +97,4 @@ export async function GET(
         updatedAt: subscription.updatedAt.toISOString(),
       },
     })
-  } catch (error) {
-    logger.error({ err: error }, 'GET /api/subscriptions/[id] error')
-    return NextResponse.json({ error: 'Failed to fetch subscription' }, { status: 500 })
-  }
-}
+})
