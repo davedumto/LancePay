@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { sendInvoiceCancelledEmail } from '@/lib/email'
 import { logAuditEvent } from '@/lib/audit'
+import { assertInvoiceTransition } from '@/lib/invoice-status'
 
 export async function GET(request: Request) {
     // CRON_SECRET authorization check
@@ -40,6 +41,7 @@ export async function GET(request: Request) {
             try {
                 // Execute status update and audit log in a single atomic transaction
                 await prisma.$transaction(async (tx) => {
+                    assertInvoiceTransition(invoice.status, 'cancelled', 'GET /api/cron/cancel-overdue-invoices')
                     await tx.invoice.update({
                         where: { id: invoice.id },
                         data: {

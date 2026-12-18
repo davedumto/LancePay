@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { verifyAuthToken } from "@/lib/auth";
 import { logger } from "@/lib/logger";
+import { assertInvoiceTransition, normalizeInvoiceStatus } from "@/lib/invoice-status";
 
 export async function POST(
   request: NextRequest,
@@ -46,8 +47,9 @@ export async function POST(
     const previousPaidAmount = invoice.paidAmount || 0;
     const newPaidAmount = previousPaidAmount + body.amount;
     const totalAmount = invoice.amount || 0;
-    const newStatus = newPaidAmount >= totalAmount ? "PAID" : "PARTIALLY_PAID";
+    const newStatus = newPaidAmount >= totalAmount ? "paid" : "partially_paid";
 
+    assertInvoiceTransition(normalizeInvoiceStatus(invoice.status), newStatus, 'POST /api/routes-b/invoices/[id]/partial-payment')
     const updatedInvoice = await prisma.invoice.update({
       where: { id },
       data: {

@@ -48,14 +48,33 @@ A fintech platform that solves the biggest pain point for Nigerian freelancers: 
 ## 📁 Project Structure
 
 ```
-├── app/              # Next.js app router (pages & API routes)
-├── components/       # Reusable UI components
-├── lib/              # Utilities, configs, and helpers
+├── app/              # Next.js app router: pages, layouts, and all API routes
+│   └── api/          # REST endpoints — canonical top-level routes plus the
+│                     # legacy routes-b/ (billing features) and routes-d/
+│                     # (ops/admin/security) namespaces; see docs/MODULES.md
+├── components/       # Reusable React UI components
 ├── hooks/            # Custom React hooks
-├── prisma/           # Database schema and migrations
-├── docs/             # Technical documentation
+├── lib/              # Business logic, domain services, and integrations
+├── prisma/           # Database schema, migrations, and seed data
+├── contracts/        # Soroban/smart-contract workspace (Rust crates)
+├── tests/            # Cross-cutting test suites; route tests are colocated
+│                     # next to route.ts — see docs/TESTING.md
+├── scripts/          # Repo maintenance and verification scripts
+├── config/           # Static configuration data (e.g. audit allowlist)
+├── docs/             # Technical documentation (start at docs/MODULES.md)
 └── public/           # Static assets
 ```
+
+**API namespaces.** `app/api` has three route trees: canonical top-level
+routes (`/api/<resource>`), plus legacy `routes-b/` and `routes-d/`
+namespaces. Where they overlap, the namespace files are thin aliases of the
+canonical handlers — the canonical path is authoritative. Full inventory and
+policy: [`docs/MODULES.md`](./docs/MODULES.md#api-namespaces).
+
+**Test locations.** Unit tests live next to the code they cover
+(`*.test.ts(x)` beside `route.ts`, in `lib/`, `components/`, `app/`), or in
+`tests/` for cross-cutting suites. `docs/TESTING.md` documents the
+convention.
 
 ---
 

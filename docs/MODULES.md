@@ -76,6 +76,55 @@ Reserved for administrative, platform health, security controls, and enterprise 
 - **System Health & Maintenance**: Prometheus metrics, cache statistics, database backup triggers, and job queue management.
 - **Enterprise Integrations**: SCIM v2 directory synchronization, SAML/SSO configuration, and Plaid/Circle test harness sinks.
 
+<a id="api-namespaces"></a>
+### 2.4 API Namespaces: Canonical Routes vs `routes-b` / `routes-d`
+
+`app/api` contains three route trees: the **canonical** top-level routes
+(`/api/<resource>`), plus two legacy parallel namespaces,
+`/api/routes-b/*` (extended invoice/billing features) and `/api/routes-d/*`
+(ops, admin, security, integrations). New endpoints MUST go under the
+canonical top-level tree; the namespaces are frozen.
+
+**Overlap policy.** Where a namespace path duplicates a canonical path, the
+namespace `route.ts` is a thin alias that re-exports the canonical handlers,
+so both URLs return byte-identical responses and fixes only need to land in
+one place. `tests/api-namespace-parity.test.ts` enforces this: it fails if an
+alias re-exports a method the canonical route does not provide, or implements
+a shared method locally.
+
+**Deprecated aliases** (canonical path is authoritative):
+
+| Namespace alias | Canonical |
+| --------------- | --------- |
+| `/api/routes-b/bank-accounts` | `/api/bank-accounts` |
+| `/api/routes-b/clients/[id]/portal-sessions` | `/api/clients/[id]/portal-sessions` |
+| `/api/routes-b/contacts` | `/api/contacts` |
+| `/api/routes-b/contacts/[id]` | `/api/contacts/[id]` (canonical currently only `DELETE`; alias keeps `GET`/`PATCH`) |
+| `/api/routes-b/credit-notes`, `/api/routes-b/credit-notes/[id]` | `/api/credit-notes`, `/api/credit-notes/[id]` |
+| `/api/routes-b/discounts`, `/api/routes-b/discounts/[id]` | `/api/discounts`, `/api/discounts/[id]` |
+| `/api/routes-b/disputes/[id]/messages` | `/api/disputes/[id]/messages` |
+| `/api/routes-b/income-verifications/[id]` | `/api/income-verifications/[id]` |
+| `/api/routes-b/invoices/[id]/attachments` | `/api/invoices/[id]/attachments` |
+| `/api/routes-b/invoices/[id]/public-link` | `/api/invoices/[id]/public-link` |
+| `/api/routes-b/invoices/[id]/refunds` | `/api/invoices/[id]/refunds` |
+| `/api/routes-b/push-subscriptions` | `/api/push-subscriptions` |
+| `/api/routes-b/quotes`, `/api/routes-b/quotes/[id]`, `/api/routes-b/quotes/[id]/convert` | `/api/quotes`, `/api/quotes/[id]`, `/api/quotes/[id]/convert` |
+| `/api/routes-b/snippets` | `/api/snippets` |
+| `/api/routes-b/subscriptions`, `/api/routes-b/subscriptions/[id]` | `/api/subscriptions`, `/api/subscriptions/[id]` |
+| `/api/routes-b/subscriptions/[id]/cancel` | `/api/subscriptions/[id]/cancel` (`PATCH` aliases canonical `POST`) |
+| `/api/routes-b/time-entries` | `/api/time-entries` |
+| `/api/routes-d/admin/refunds/override` | `/api/admin/refunds/override` |
+| `/api/routes-d/admin/users/search` | `/api/admin/users/search` |
+| `/api/routes-d/api-keys`, `/api/routes-d/api-keys/[id]`, `/api/routes-d/api-keys/stale` | `/api/api-keys`, `/api/api-keys/[id]`, `/api/api-keys/stale` |
+| `/api/routes-d/integrations/plaid/accounts` | `/api/integrations/plaid/accounts` |
+| `/api/routes-d/kyc-applications/review-queue`, `/api/routes-d/kyc-applications/sla-breaches` | `/api/kyc-applications/review-queue`, `/api/kyc-applications/sla-breaches` |
+
+The same list is emitted in the OpenAPI document as
+`x-deprecated-api-aliases` (`app/api/openapi.json/route.ts`). Non-overlapping
+namespace routes (the majority of `routes-b`/`routes-d`) remain canonical for
+their own paths — the namespaces are deprecated as a *placement convention*,
+not deleted.
+
 ---
 
 ## 3. Core `lib/` Modules by Domain

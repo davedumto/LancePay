@@ -117,3 +117,12 @@ jobs:
           name: vitest-coverage
           path: coverage/
           retention-days: 14
+
+  readme-structure:
+    name: README structure check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify top-level directories are documented in README
+        run: node scripts/check-readme-structure.mjs
