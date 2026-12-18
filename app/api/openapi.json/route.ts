@@ -196,6 +196,45 @@ export const CANONICAL_PUBLIC_ROUTES: RouteMetadata[] = [
   },
 ]
 
+/**
+ * Deprecated namespace aliases. app/api/routes-b and app/api/routes-d are
+ * legacy parallel namespaces; where a path overlaps a canonical top-level
+ * route, the namespace file is a thin re-export of the canonical handler.
+ * Clients must use the canonical paths — see docs/MODULES.md#api-namespaces.
+ */
+const DEPRECATED_NAMESPACE_ALIASES = [
+  { alias: '/api/routes-b/bank-accounts', canonical: '/api/bank-accounts' },
+  { alias: '/api/routes-b/clients/[id]/portal-sessions', canonical: '/api/clients/[id]/portal-sessions' },
+  { alias: '/api/routes-b/contacts', canonical: '/api/contacts' },
+  { alias: '/api/routes-b/contacts/[id]', canonical: '/api/contacts/[id]' },
+  { alias: '/api/routes-b/credit-notes', canonical: '/api/credit-notes' },
+  { alias: '/api/routes-b/credit-notes/[id]', canonical: '/api/credit-notes/[id]' },
+  { alias: '/api/routes-b/discounts', canonical: '/api/discounts' },
+  { alias: '/api/routes-b/discounts/[id]', canonical: '/api/discounts/[id]' },
+  { alias: '/api/routes-b/disputes/[id]/messages', canonical: '/api/disputes/[id]/messages' },
+  { alias: '/api/routes-b/income-verifications/[id]', canonical: '/api/income-verifications/[id]' },
+  { alias: '/api/routes-b/invoices/[id]/attachments', canonical: '/api/invoices/[id]/attachments' },
+  { alias: '/api/routes-b/invoices/[id]/public-link', canonical: '/api/invoices/[id]/public-link' },
+  { alias: '/api/routes-b/invoices/[id]/refunds', canonical: '/api/invoices/[id]/refunds' },
+  { alias: '/api/routes-b/push-subscriptions', canonical: '/api/push-subscriptions' },
+  { alias: '/api/routes-b/quotes', canonical: '/api/quotes' },
+  { alias: '/api/routes-b/quotes/[id]', canonical: '/api/quotes/[id]' },
+  { alias: '/api/routes-b/quotes/[id]/convert', canonical: '/api/quotes/[id]/convert' },
+  { alias: '/api/routes-b/snippets', canonical: '/api/snippets' },
+  { alias: '/api/routes-b/subscriptions', canonical: '/api/subscriptions' },
+  { alias: '/api/routes-b/subscriptions/[id]', canonical: '/api/subscriptions/[id]' },
+  { alias: '/api/routes-b/subscriptions/[id]/cancel', canonical: '/api/subscriptions/[id]/cancel' },
+  { alias: '/api/routes-b/time-entries', canonical: '/api/time-entries' },
+  { alias: '/api/routes-d/admin/refunds/override', canonical: '/api/admin/refunds/override' },
+  { alias: '/api/routes-d/admin/users/search', canonical: '/api/admin/users/search' },
+  { alias: '/api/routes-d/api-keys', canonical: '/api/api-keys' },
+  { alias: '/api/routes-d/api-keys/[id]', canonical: '/api/api-keys/[id]' },
+  { alias: '/api/routes-d/api-keys/stale', canonical: '/api/api-keys/stale' },
+  { alias: '/api/routes-d/integrations/plaid/accounts', canonical: '/api/integrations/plaid/accounts' },
+  { alias: '/api/routes-d/kyc-applications/review-queue', canonical: '/api/kyc-applications/review-queue' },
+  { alias: '/api/routes-d/kyc-applications/sla-breaches', canonical: '/api/kyc-applications/sla-breaches' },
+]
+
 export function buildOpenApiSpec(version = '2026-10-18'): Record<string, unknown> {
   const paths: Record<string, Record<string, unknown>> = {}
 
@@ -245,6 +284,7 @@ export function buildOpenApiSpec(version = '2026-10-18'): Record<string, unknown
       },
     ],
     paths,
+    'x-deprecated-api-aliases': DEPRECATED_NAMESPACE_ALIASES,
     components: {
       securitySchemes: {
         bearerAuth: {

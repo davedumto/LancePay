@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
+import { assertInvoiceTransition } from '@/lib/invoice-status'
 
 export async function GET(
   request: NextRequest,
@@ -80,6 +81,7 @@ export async function PATCH(
       )
     }
 
+    assertInvoiceTransition(invoice.status, 'cancelled', 'PATCH /api/invoices/[id] action=cancel')
     const updated = await prisma.invoice.update({
       where: { id },
       data: {
