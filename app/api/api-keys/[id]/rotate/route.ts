@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
@@ -114,11 +115,11 @@ export async function POST(
     )
   } catch (error) {
     // Log error without exposing raw key or sensitive details
-    console.error('API key rotation failed:', {
+    logger.error({
       keyId,
       userId: user.id,
       error: error instanceof Error ? error.message : 'Unknown error',
-    })
+    }, 'API key rotation failed:')
 
     return NextResponse.json(
       { error: 'Failed to rotate API key. Please try again.' },

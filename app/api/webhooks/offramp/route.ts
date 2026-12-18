@@ -1,3 +1,4 @@
+import { logger, logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { prisma } from '@/lib/db';
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
     const secret = process.env.OFFRAMP_WEBHOOK_SECRET;
 
     if (!secret) {
-      console.error('OFFRAMP_WEBHOOK_SECRET is missing');
+      logger.error('OFFRAMP_WEBHOOK_SECRET is missing');
       return NextResponse.json({ error: 'Server configuration error' }, { status: 500 });
     }
 
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest) {
       .digest('base64');
 
     if (!timingSafeEqual(computedSignature, signature)) {
-      console.warn('⚠️ Invalid webhook signature — possible tampering');
+      logger.warn('⚠️ Invalid webhook signature — possible tampering');
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
     }
 
@@ -63,16 +64,14 @@ export async function POST(req: NextRequest) {
     });
 
     if (!withdrawal) {
-      console.warn(`Unknown withdrawal — reference: ${reference}, transactionId: ${transactionId}`);
+      logger.warn(`Unknown withdrawal — reference: ${reference}, transactionId: ${transactionId}`);
       // Always ACK with 200 (standard webhook practice — never expose unknown records)
       return NextResponse.json({ received: true }, { status: 200 });
     }
 
     // Guard against modifying a withdrawal that is already in a terminal state
     if (withdrawal.status && TERMINAL_STATUSES.has(withdrawal.status.toLowerCase())) {
-      console.warn(
-        `Withdrawal ${withdrawal.id} is already in terminal state "${withdrawal.status}". Ignoring update to "${payloadStatus}".`
-      );
+      logger.warn(`Withdrawal ${withdrawal.id} is already in terminal state "${withdrawal.status}". Ignoring update to "${payloadStatus}".`);
       return NextResponse.json(
         { received: true, ignored: true, withdrawalTransactionId: withdrawal.id, status: withdrawal.status },
         { status: 200 }
@@ -117,9 +116,9 @@ export async function POST(req: NextRequest) {
             <p>Please review and handle manually in the dashboard.</p>
           `,
         });
-        console.log('✅ Admin alert email sent');
+        logger.info('✅ Admin alert email sent');
       } catch (err) {
-        console.error('Failed to send admin email:', err);
+        logError(err, { context: 'Failed to send admin email:' });
       }
     }
 
@@ -129,7 +128,7 @@ export async function POST(req: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    console.error('Webhook processing failed for raw payload:', rawBody, error);
+    logger.error('Webhook processing failed for raw payload:', rawBody, error);
     return NextResponse.json({ error: 'Webhook processing error' }, { status: 500 });
   }
 }

@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/db'
@@ -90,7 +91,7 @@ export async function GET(
       createdAt: anchorSession.createdAt.toISOString(),
     }, { status: 200 })
   } catch (error) {
-    console.error('GET /api/anchor-sessions/[id]/status error:', error)
+    logError(error, { context: 'GET /api/anchor-sessions/[id]/status error:' })
     return NextResponse.json(
       { error: 'Internal Server Error', message: 'Failed to fetch session status' },
       { status: 500 }

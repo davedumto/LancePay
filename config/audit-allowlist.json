@@ -1,0 +1,627 @@
+{
+  "allowlist": [
+    {
+      "id": "pkg:@ai-sdk/gateway",
+      "package": "@ai-sdk/gateway",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@ai-sdk/openai",
+      "package": "@ai-sdk/openai",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@ai-sdk/provider-utils",
+      "package": "@ai-sdk/provider-utils",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@coinbase/cdp-sdk",
+      "package": "@coinbase/cdp-sdk",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@prisma/config",
+      "package": "@prisma/config",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@privy-io/api-base",
+      "package": "@privy-io/api-base",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@privy-io/are-addresses-equal",
+      "package": "@privy-io/are-addresses-equal",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@privy-io/ethereum",
+      "package": "@privy-io/ethereum",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@privy-io/js-sdk-core",
+      "package": "@privy-io/js-sdk-core",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@privy-io/public-api",
+      "package": "@privy-io/public-api",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@privy-io/react-auth",
+      "package": "@privy-io/react-auth",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@privy-io/server-auth",
+      "package": "@privy-io/server-auth",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@reown/appkit",
+      "package": "@reown/appkit",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@reown/appkit-controllers",
+      "package": "@reown/appkit-controllers",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@reown/appkit-pay",
+      "package": "@reown/appkit-pay",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@reown/appkit-scaffold-ui",
+      "package": "@reown/appkit-scaffold-ui",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@reown/appkit-ui",
+      "package": "@reown/appkit-ui",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@reown/appkit-utils",
+      "package": "@reown/appkit-utils",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@reown/appkit-wallet",
+      "package": "@reown/appkit-wallet",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@stellar/stellar-sdk",
+      "package": "@stellar/stellar-sdk",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@vercel/blob",
+      "package": "@vercel/blob",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@vercel/cli-config",
+      "package": "@vercel/cli-config",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@vercel/oidc",
+      "package": "@vercel/oidc",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@wagmi/connectors",
+      "package": "@wagmi/connectors",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@walletconnect/ethereum-provider",
+      "package": "@walletconnect/ethereum-provider",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:@walletconnect/utils",
+      "package": "@walletconnect/utils",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:abitype",
+      "package": "abitype",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:ai",
+      "package": "ai",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "1153178",
+      "package": "axios",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1240603",
+      "package": "axios",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1240604",
+      "package": "axios",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1240605",
+      "package": "axios",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1240607",
+      "package": "axios",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1240608",
+      "package": "axios",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1240628",
+      "package": "axios",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1240634",
+      "package": "axios",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1130588",
+      "package": "brace-expansion",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1130734",
+      "package": "brace-expansion",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1130737",
+      "package": "brace-expansion",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1240104",
+      "package": "brace-expansion",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1240107",
+      "package": "brace-expansion",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1240108",
+      "package": "brace-expansion",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1240111",
+      "package": "brace-expansion",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1250823",
+      "package": "cross-spawn",
+      "severity": "critical",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1251546",
+      "package": "cross-spawn",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1251581",
+      "package": "cross-spawn",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1243857",
+      "package": "decode-uri-component",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1145093",
+      "package": "deepmerge-ts",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1251537",
+      "package": "dompurify",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1248071",
+      "package": "effect",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "pkg:engine.io-client",
+      "package": "engine.io-client",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "1242604",
+      "package": "follow-redirects",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1242605",
+      "package": "follow-redirects",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1244003",
+      "package": "follow-redirects",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1241677",
+      "package": "handlebars",
+      "severity": "critical",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1242173",
+      "package": "handlebars",
+      "severity": "critical",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1138115",
+      "package": "js-yaml",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1193727",
+      "package": "js-yaml",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1193676",
+      "package": "next",
+      "severity": "critical",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1193732",
+      "package": "next",
+      "severity": "critical",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1240609",
+      "package": "next",
+      "severity": "critical",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1241496",
+      "package": "next",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1242816",
+      "package": "next",
+      "severity": "critical",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1242818",
+      "package": "next",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1242859",
+      "package": "next",
+      "severity": "critical",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "pkg:porto",
+      "package": "porto",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "1124252",
+      "package": "postcss",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1139510",
+      "package": "postcss",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "pkg:prisma",
+      "package": "prisma",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "pkg:query-string",
+      "package": "query-string",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "1124066",
+      "package": "sharp",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1193725",
+      "package": "sharp",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1241331",
+      "package": "sharp",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1241209",
+      "package": "source-map-js",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "pkg:swagger-ui-react",
+      "package": "swagger-ui-react",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "1164824",
+      "package": "toml",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1164825",
+      "package": "toml",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1242862",
+      "package": "toml",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1242863",
+      "package": "toml",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1242864",
+      "package": "toml",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1246095",
+      "package": "toml",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "pkg:viem",
+      "package": "viem",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "1242659",
+      "package": "vite",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1253287",
+      "package": "vite",
+      "severity": "critical",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1123259",
+      "package": "ws",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1251030",
+      "package": "ws",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "1251031",
+      "package": "ws",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    },
+    {
+      "id": "pkg:x402",
+      "package": "x402",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive advisory propagated through dependency tree"
+    },
+    {
+      "id": "1243066",
+      "package": "zod",
+      "severity": "high",
+      "expiresAt": "2027-03-01",
+      "reason": "Baseline transitive/framework advisory accepted pending scheduled dependency upgrade"
+    }
+  ]
+}

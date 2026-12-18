@@ -1,7 +1,9 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyAuthToken } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { z } from 'zod'
+import { isAdmin } from '@/lib/authorization'
 
 /**
  * Document expiry windows (in days) by document type.
@@ -95,7 +97,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Check authorization: admin or compliance role only
-    if (user.role !== 'admin' && user.role !== 'compliance') {
+    if (!isAdmin(user) && user.role !== 'compliance') {
       return NextResponse.json(
         { error: 'Forbidden: admin or compliance access required' },
         { status: 403 }
@@ -209,7 +211,7 @@ export async function GET(request: NextRequest) {
       generatedAt: now,
     })
   } catch (error) {
-    console.error('Error in GET /api/routes-d/kyc/expiring-documents:', error)
+    logError(error, { context: 'Error in GET /api/routes-d/kyc/expiring-documents:' })
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }

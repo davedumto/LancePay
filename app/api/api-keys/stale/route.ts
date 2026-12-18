@@ -1,6 +1,8 @@
+import { logError } from "@/lib/logger";
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyAuthToken } from '@/lib/auth'
 import { prisma } from '@/lib/db'
+import { isAdmin } from '@/lib/authorization'
 
 const DEFAULT_STALENESS_DAYS = 90
 
@@ -54,7 +56,7 @@ export async function GET(request: NextRequest) {
     // A key is stale if:
     // - lastUsedAt IS NULL (never used), OR
     // - lastUsedAt is older than the threshold
-    const where = user.role === 'admin'
+    const where = isAdmin(user)
       ? {
           OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: thresholdDate } }],
         }
@@ -79,7 +81,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ apiKeys: staleKeys })
   } catch (error) {
-    console.error('GET /api/api-keys/stale error:', error)
+    logError(error, { context: 'GET /api/api-keys/stale error:' })
     return NextResponse.json(
       { error: 'Failed to fetch stale API keys' },
       { status: 500 }
