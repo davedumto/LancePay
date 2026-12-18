@@ -551,6 +551,12 @@ input unchanged.
    automatically on their next write.
 4. Remove the old key once all rows are re-encrypted.
 
+For rotating the Stellar delegated withdrawal signer
+(`WITHDRAWAL_DELEGATE_SECRET_KEY`), see
+[DELEGATED_SIGNER.md](DELEGATED_SIGNER.md) — it covers key ids, the
+primary/previous rotation overlap, pre-signing withdrawal limits, and the
+audit endpoint that records each rotation.
+
 ---
 
 ## 5. Deployment Pipeline
@@ -726,9 +732,15 @@ export async function GET() {
 
 ### Recovery Procedures
 
+Full procedures — Neon PITR steps and data-loss window, Stellar key-loss
+handling (funding wallet, delegated signer, collective wallets), safe webhook
+replay, and the quarterly drill checklist — live in
+[DISASTER_RECOVERY.md](DISASTER_RECOVERY.md). Quick reference:
+
 ```bash
 # 1. Database restore (Neon)
-# Use Neon console → Branches → Restore to point in time
+# Console → Branches → New branch → restore from history (point in time),
+# verify, then promote. See DISASTER_RECOVERY.md §1.
 
 # 2. Rollback deployment (Vercel)
 vercel rollback [deployment-url]
