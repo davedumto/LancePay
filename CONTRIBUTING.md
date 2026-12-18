@@ -129,6 +129,7 @@ All new and existing unit/integration tests must reside within one of these path
 - [ ] Code follows the [Code Style Guide](./docs/CODE_STYLE.md)
 - [ ] Changes have been tested locally
 - [ ] No console errors or warnings
+- [ ] No secrets committed — gitleaks (incl. the Stellar key rule) must pass; see [docs/SECRET_SCANNING.md](./docs/SECRET_SCANNING.md)
 - [ ] Documentation updated if needed
 - [ ] Commit messages are clear and descriptive
 

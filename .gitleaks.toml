@@ -1,0 +1,27 @@
+title = "LancePay secret scanning"
+
+[extend]
+useDefault = true
+
+# Documented fixtures and placeholders are allowed explicitly. Real secrets
+# must never be committed — see docs/SECRET_SCANNING.md for the rotation
+# procedure if a finding slips through.
+[allowlist]
+description = "Documented env templates and test fixtures"
+paths = [
+  '''(^|/)\.env(\..*)?\.example$''',
+  '''(^|/)\.env\.test$''',
+  '''(^|/)tests/fixtures/''',
+  '''(^|/)fixtures/''',
+]
+
+# Stellar secret keys are 56 chars: 'S' + 55 base32 chars. Generic detectors
+# miss them, so this rule is the primary defence for the keys that can move
+# user funds (funding wallet, delegated withdrawal signer, collective wallets).
+[[rules]]
+id = "stellar-secret-key"
+description = "Stellar secret key (S + 55 base32 characters)"
+regex = '''S[A-Z2-7]{55}'''
+keywords = ["S"]
+secretGroup = 0
+entropy = 3.5

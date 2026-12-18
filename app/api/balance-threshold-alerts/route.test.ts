@@ -1,18 +1,23 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
 
-vi.mock('@/lib/db', () => ({
-  prisma: {
-    user: { findUnique: vi.fn() },
-    balanceThresholdAlert: { findMany: vi.fn(), create: vi.fn() },
-  },
-}))
-vi.mock('@/lib/auth', () => ({ verifyAuthToken: vi.fn() }))
+// Reference example of the shared mock helpers — see docs/TESTING.md
+// "Mocking conventions". vi.mock factories must build mocks lazily because
+// they are hoisted above imports.
+vi.mock('@/lib/db', async () => {
+  const { prismaMockModule } = await import('@/tests/helpers/prisma')
+  return prismaMockModule()
+})
+vi.mock('@/lib/auth', async () => {
+  const { authModuleMock } = await import('@/tests/helpers/auth')
+  return authModuleMock()
+})
 vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), error: vi.fn() } }))
 
 import { GET, POST } from './route'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
+import { apiRequest, regularUser, testClaims } from '@/tests/helpers/auth'
 
 function req(method: 'GET' | 'POST', body?: string) {
   return new NextRequest('http://localhost/api/balance-threshold-alerts', {
@@ -24,8 +29,8 @@ function req(method: 'GET' | 'POST', body?: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(verifyAuthToken).mockResolvedValue({ userId: 'privy-1' } as never)
-  vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'user-1' } as never)
+  vi.mocked(verifyAuthToken).mockResolvedValue(testClaims() as never)
+  vi.mocked(prisma.user.findUnique).mockResolvedValue(regularUser as never)
 })
 
 describe('POST /api/balance-threshold-alerts', () => {
@@ -35,7 +40,7 @@ describe('POST /api/balance-threshold-alerts', () => {
     expect(res.status).toBe(201)
     expect(prisma.balanceThresholdAlert.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ userId: 'user-1', direction: 'below', threshold: 25, enabled: true }),
+        data: expect.objectContaining({ userId: regularUser.id, direction: 'below', threshold: 25, enabled: true }),
       }),
     )
   })
@@ -49,7 +54,7 @@ describe('POST /api/balance-threshold-alerts', () => {
 
 describe('GET /api/balance-threshold-alerts', () => {
   it('returns 401 without a token', async () => {
-    const res = await GET(new NextRequest('http://localhost/api/balance-threshold-alerts'))
+    const res = await GET(apiRequest('/api/balance-threshold-alerts', { token: null }))
     expect(res.status).toBe(401)
   })
 })
