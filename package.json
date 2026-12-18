@@ -17,6 +17,7 @@
     "test": "npx vitest run",
     "test:watch": "npx vitest",
     "test:coverage": "npx vitest run --coverage",
+    "test:e2e": "playwright test",
     "audit": "npm audit --audit-level=moderate"
   },
   "dependencies": {
@@ -27,6 +28,7 @@
     "@privy-io/react-auth": "^3.9.1",
     "@privy-io/server-auth": "^1.32.5",
     "@react-pdf/renderer": "^4.3.1",
+    "@sentry/nextjs": "^11.27.0",
     "@solana-program/system": "^0.10.0",
     "@solana-program/token": "^0.9.0",
     "@solana/kit": "^5.4.0",
@@ -67,6 +69,7 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
+    "@playwright/test": "^1.65.0",
     "@tailwindcss/postcss": "^4.0.0-beta.9",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
