@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { isValidTimeZone, resolveUserTimeZone, timeZoneUserSelect } from '@/lib/timezone'
 
 const VALID_CURRENCIES = ['USD', 'EUR', 'GBP', 'NGN', 'USDC']
 
@@ -18,14 +19,14 @@ export async function GET(request: NextRequest) {
       select: {
         id: true,
         email: true,
-        timezone: true,
+        ...timeZoneUserSelect,
       },
     })
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 })
 
     return NextResponse.json({
       userId: user.id,
-      timezone: user.timezone || 'UTC',
+      timezone: resolveUserTimeZone(user),
       displayCurrency: 'USD',
     })
   } catch (error) {
@@ -56,7 +57,14 @@ export async function PATCH(request: NextRequest) {
           { status: 400 },
         )
       }
-      updates.timezone = timezone
+      const zone = timezone.trim()
+      if (!isValidTimeZone(zone)) {
+        return NextResponse.json(
+          { error: `Unknown timezone "${zone.slice(0, 64)}". Use an IANA name such as Africa/Lagos` },
+          { status: 400 },
+        )
+      }
+      updates.timezone = zone
     }
 
     if (displayCurrency !== undefined) {
@@ -81,13 +89,13 @@ export async function PATCH(request: NextRequest) {
       select: {
         id: true,
         email: true,
-        timezone: true,
+        ...timeZoneUserSelect,
       },
     })
 
     return NextResponse.json({
       userId: updated.id,
-      timezone: updated.timezone || 'UTC',
+      timezone: resolveUserTimeZone(updated),
       displayCurrency: displayCurrency || 'USD',
     })
   } catch (error) {

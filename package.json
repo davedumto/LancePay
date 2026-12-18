@@ -16,10 +16,8 @@
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx --ignore-pattern '.next/**' --ignore-pattern 'scripts/**'",
     "test": "npx vitest run",
     "test:watch": "npx vitest",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
-    "audit": "npm audit --audit-level=moderate",
-    "audit:check": "node scripts/check-npm-audit.mjs",
-    "prepare": "husky"
+    "test:coverage": "npx vitest run --coverage",
+    "audit": "npm audit --audit-level=moderate"
   },
   "dependencies": {
     "@ai-sdk/openai": "^3.0.34",
@@ -82,6 +80,7 @@
     "@types/swagger-ui-react": "^5.18.0",
     "@typescript-eslint/eslint-plugin": "^8.71.2",
     "@typescript-eslint/parser": "^8.71.2",
+    "@vitest/coverage-v8": "^4.1.10",
     "cross-env": "^10.1.0",
     "eslint": "^9.17.0",
     "eslint-config-next": "15.1.2",

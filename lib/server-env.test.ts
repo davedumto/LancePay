@@ -54,6 +54,24 @@ describe('server environment validation', () => {
     expect(warn).toHaveBeenCalledOnce()
   })
 
+  it.each(['INVOICE_FX_LOCK_TTL_MINUTES', 'INVOICE_FX_LOCK_MAX_SNAPSHOT_AGE_MINUTES'])(
+    'rejects a nonsense %s and warns about an out-of-bounds one',
+    (name) => {
+      for (const value of ['0', '-1', '1.5', '2h']) {
+        expect(() => validateServerEnv({ ...validEnv(), [name]: value }, 'production')).toThrow(name)
+      }
+
+      const warn = vi.fn()
+      validateServerEnv({ ...validEnv(), [name]: '99999999' }, 'production', warn)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(name))
+
+      warn.mockClear()
+      validateServerEnv({ ...validEnv(), [name]: '60' }, 'production', warn)
+      validateServerEnv({ ...validEnv(), [name]: '' }, 'production', warn)
+      expect(warn).not.toHaveBeenCalled()
+    },
+  )
+
   it('rejects invalid network values', () => {
     const invalid = validEnv()
     invalid.NEXT_PUBLIC_STELLAR_NETWORK = 'local'

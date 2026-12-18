@@ -9,9 +9,6 @@ vi.mock('@/lib/db', () => ({
       updateMany: vi.fn(),
       update: vi.fn(),
     },
-    user: {
-      update: vi.fn(),
-    },
     invoice: {
       count: vi.fn(),
     },
@@ -36,7 +33,14 @@ vi.mock('@/lib/logger', () => ({
   },
 }))
 
+// Covered on its own in tests/lib/account-anonymization.test.ts.
+vi.mock('@/lib/account-anonymization', () => ({
+  ANONYMIZE_TRANSACTION_OPTIONS: { timeout: 1 },
+  anonymizeUser: vi.fn(),
+}))
+
 import { prisma } from '@/lib/db'
+import { anonymizeUser } from '@/lib/account-anonymization'
 
 describe('Account Deletion Executor Cron (#1892)', () => {
   const CRON_SECRET = 'test-cron-secret-123'
@@ -75,7 +79,6 @@ describe('Account Deletion Executor Cron (#1892)', () => {
     vi.mocked(prisma.accountDeletionRequest.findMany).mockResolvedValue([dueRequest as any])
     vi.mocked(prisma.accountDeletionRequest.updateMany).mockResolvedValue({ count: 1 })
     vi.mocked(prisma.accountDeletionRequest.update).mockResolvedValue({} as any)
-    vi.mocked(prisma.user.update).mockResolvedValue({} as any)
 
     const req = new Request('http://localhost:3000/api/cron/execute-account-deletions', {
       headers: { authorization: `Bearer ${CRON_SECRET}` },
@@ -100,6 +103,8 @@ describe('Account Deletion Executor Cron (#1892)', () => {
       },
     })
 
+    expect(anonymizeUser).toHaveBeenCalledWith(prisma, 'user-1', expect.any(Date))
+
     // Verify completion
     expect(prisma.accountDeletionRequest.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -109,6 +114,29 @@ describe('Account Deletion Executor Cron (#1892)', () => {
           completedAt: expect.any(Date),
         }),
       })
+    )
+  })
+
+  it('releases a request whose anonymization fails and continues with the rest', async () => {
+    const due = (id: string, userId: string) => ({
+      id, userId, status: DELETION_STATUS.PENDING, reason: null, scheduledAt: new Date(Date.now() - 1000),
+    })
+    vi.mocked(prisma.accountDeletionRequest.findMany).mockResolvedValue([due('req-a', 'user-a'), due('req-b', 'user-b')] as any)
+    vi.mocked(prisma.accountDeletionRequest.updateMany).mockResolvedValue({ count: 1 })
+    vi.mocked(anonymizeUser).mockRejectedValueOnce(new Error('timeout'))
+
+    const res = await GET(new Request('http://localhost:3000/api/cron/execute-account-deletions', {
+      headers: { authorization: `Bearer ${CRON_SECRET}` },
+    }))
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ processed: 2, completed: 1, failed: 1 })
+    expect(prisma.accountDeletionRequest.update).toHaveBeenCalledWith({
+      where: { id: 'req-a' },
+      data: { status: DELETION_STATUS.PENDING },
+    })
+    expect(prisma.accountDeletionRequest.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'req-b' }, data: expect.objectContaining({ status: DELETION_STATUS.COMPLETED }) }),
     )
   })
 
@@ -153,7 +181,7 @@ describe('Account Deletion Executor Cron (#1892)', () => {
     expect(json.racedOrSkipped).toBe(1)
 
     // Should not proceed to delete or update user
-    expect(prisma.user.update).not.toHaveBeenCalled()
+    expect(anonymizeUser).not.toHaveBeenCalled()
   })
 
   it('parks request with blocker reason when newly created blockers are detected', async () => {
@@ -192,6 +220,6 @@ describe('Account Deletion Executor Cron (#1892)', () => {
     })
 
     // User must NOT be deleted
-    expect(prisma.user.update).not.toHaveBeenCalled()
+    expect(anonymizeUser).not.toHaveBeenCalled()
   })
 })

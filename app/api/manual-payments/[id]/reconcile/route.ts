@@ -5,10 +5,11 @@ import { verifyAuthToken } from '@/lib/auth'
 import { extractRequestMetadata, logAuditEvent } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 import {
-  calendarDate,
   calendarDaysApart,
   getReconciliationTolerance,
+  userCalendarDate,
 } from '@/lib/manual-payment-reconciliation'
+import { timeZoneUserSelect } from '@/lib/timezone'
 
 // POST /api/manual-payments/[id]/reconcile — match one of the owner's manual
 // payments to an imported bank statement line and mark it reconciled.
@@ -73,7 +74,7 @@ export async function POST(
 
     const user = await prisma.user.findUnique({
       where: { privyId: claims.userId },
-      select: { id: true, timezone: true },
+      select: { id: true, ...timeZoneUserSelect },
     })
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 })
 
@@ -153,7 +154,7 @@ export async function POST(
       )
     }
 
-    const paymentDate = calendarDate(payment.createdAt, user.timezone)
+    const paymentDate = userCalendarDate(payment.createdAt, user)
     const lineDate = line.transactionDate.toISOString().slice(0, 10)
     const daysApart = calendarDaysApart(paymentDate, lineDate)
     if (daysApart > tolerance.days) {

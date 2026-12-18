@@ -156,20 +156,28 @@ export interface AssetBalance {
   selling_liabilities?: string;
 }
 
+export interface AccountBalanceStatus {
+  funded: boolean;
+  balances: AssetBalance[];
+}
+
+function isHorizonNotFoundError(error: unknown): boolean {
+  const err = error as { response?: { status?: number }; status?: number };
+  return err?.response?.status === 404 || err?.status === 404;
+}
+
 /**
- * Get all balances for a Stellar account
- * @param publicKey Stellar account public key
- * @returns Promise<AssetBalance[]>
- * @throws StellarError
+ * Get all balances and funding status for a Stellar account.
+ * Returns `{ funded: false, balances: [] }` for Horizon 404 (unfunded account)
+ * and throws `StellarOperationError('network_error', ...)` for real network failures.
  */
-export async function getAccountBalance(
+export async function getAccountBalanceStatus(
   publicKey: string,
-): Promise<AssetBalance[]> {
+): Promise<AccountBalanceStatus> {
   try {
     const account = await server.loadAccount(publicKey);
 
-    // Map Horizon response to our interface
-    return account.balances.map((b: any) => ({
+    const balances = account.balances.map((b: any) => ({
       asset_type: b.asset_type,
       asset_code:
         b.asset_code || (b.asset_type === "native" ? "XLM" : undefined),
@@ -179,18 +187,33 @@ export async function getAccountBalance(
       buying_liabilities: b.buying_liabilities,
       selling_liabilities: b.selling_liabilities,
     }));
+
+    return { funded: true, balances };
   } catch (error: unknown) {
-    logError(error, { context: "Error fetching account balance:" });
-    // If account doesn't exist yet, return empty balances instead of throwing
-    // This allows the UI to handle "new account" state gracefully if needed
-    // or we can let the caller handle the 404.
-    // For now, let's stick to the existing error handling pattern but maybe refine it.
+    if (isHorizonNotFoundError(error)) {
+      return { funded: false, balances: [] };
+    }
+    console.error("Error fetching account balance:", error);
     throw toStellarError(
       "network_error",
       "Failed to fetch Stellar account balance.",
       error,
     );
   }
+}
+
+/**
+ * Get all balances for a Stellar account.
+ * Returns an empty array when Horizon responds 404 (unfunded account).
+ * @param publicKey Stellar account public key
+ * @returns Promise<AssetBalance[]>
+ * @throws StellarError on non-404 network/Horizon failures
+ */
+export async function getAccountBalance(
+  publicKey: string,
+): Promise<AssetBalance[]> {
+  const { balances } = await getAccountBalanceStatus(publicKey);
+  return balances;
 }
 
 /**

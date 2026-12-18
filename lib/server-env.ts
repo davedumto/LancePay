@@ -1,5 +1,6 @@
 import { Networks } from '@stellar/stellar-sdk'
 import { z } from 'zod'
+import { FX_LOCK_SETTINGS, resolveFxLockMinutes } from './fx-lock-bounds'
 
 /** Canonical Stellar network variable. */
 export const STELLAR_NETWORK_ENV = 'NEXT_PUBLIC_STELLAR_NETWORK'
@@ -106,6 +107,20 @@ export function validateServerEnv(
     issues.push('NEXT_PUBLIC_USDC_ISSUER must be configured for mainnet')
   }
 
+  // A value that is not a duration at all is rejected. One outside the bounds
+  // is usable after clamping, so it only warns.
+  for (const setting of FX_LOCK_SETTINGS) {
+    const { name, minMinutes, maxMinutes } = setting
+    const { status, minutes } = resolveFxLockMinutes(setting, env)
+    if (status === 'invalid') {
+      issues.push(`${name} must be a whole number of minutes from ${minMinutes} to ${maxMinutes}`)
+    } else if (status === 'clamped') {
+      warn(
+        `${name}="${env[name]}" is outside ${minMinutes}-${maxMinutes} minutes; using ${minutes}.`,
+      )
+    }
+  }
+
   const horizonUrl = env.NEXT_PUBLIC_STELLAR_HORIZON_URL
   if (horizonUrl) {
     try {
@@ -163,7 +178,8 @@ const SERVER_ENV_KEYS = [
   'OFFRAMP_API_KEY',
   'OFFRAMP_API_SECRET',
   'OFFRAMP_API_URL',
-] as const
+  ...FX_LOCK_SETTINGS.map((setting) => setting.name),
+]
 
 let cachedServerEnv: ServerEnv | undefined
 let cachedServerEnvKey: string | undefined

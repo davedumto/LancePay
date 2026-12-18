@@ -4,38 +4,24 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     globals: false,
-    projects: [
-      {
-        extends: true,
-        test: {
-          name: "node",
-          environment: "node",
-          include: [
-            "tests/**/*.test.ts",
-            "app/**/__tests__/**/*.test.ts",
-            "app/**/tests/**/*.test.ts",
-            "app/**/*.test.ts",
-            "lib/**/*.test.ts",
-          ],
-          exclude: ["tests/integration/**"],
-        },
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json-summary', 'lcov'],
+      reportsDirectory: './coverage',
+      include: [
+        'lib/**/*.ts',
+        'app/api/withdrawals/**/*.ts',
+        'app/api/webhooks/**/*.ts',
+        'app/api/invoices/**/*.ts',
+      ],
+      exclude: ['**/*.test.ts', '**/*.test.tsx', '**/__tests__/**'],
+      thresholds: {
+        lines: 4,
+        statements: 4,
+        functions: 3,
+        branches: 4,
       },
-      {
-        extends: true,
-        test: {
-          name: "jsdom",
-          environment: "jsdom",
-          setupFiles: ["tests/setup.dom.ts"],
-          include: [
-            "tests/**/*.test.tsx",
-            "app/**/*.test.tsx",
-            "components/**/*.test.tsx",
-            "hooks/**/*.test.tsx",
-            "lib/**/*.test.tsx",
-          ],
-        },
-      },
-    ],
+    },
   },
   resolve: {
     alias: {

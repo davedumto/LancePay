@@ -1,11 +1,39 @@
 import { logError } from "@/lib/logger";
 import { AssetBalance } from "./stellar";
 import { sharedCache } from "./shared-cache";
+import { COINGECKO_IDS, PROXY_ASSETS } from "./pricing-config";
+
+/**
+ * Where a price comes from:
+ * - `live`: quoted by CoinGecko for the asset itself
+ * - `proxy`: the live price of the underlying asset (see PROXY_ASSETS)
+ * - `unpriced`: no price is available, either because the asset has no source
+ *   or because the source did not answer
+ */
+export type PriceSource = "live" | "proxy" | "unpriced";
 
 export interface AssetPrice {
-    price: number;
+    /** Null when the asset is unpriced. Never treat null as zero. */
+    price: number | null;
     change24h?: number;
     currency: string;
+    source: PriceSource;
+    unpriced: boolean;
+    /** True when the price is derived, so the UI must label it as an estimate. */
+    isEstimate: boolean;
+    /** Underlying asset code, for proxy prices. */
+    proxyFor?: string;
+}
+
+export interface PortfolioValue {
+    /** Sum over priced assets only. */
+    total: number;
+    currency: string;
+    /** True when any part of the total uses an estimated price. */
+    isEstimate: boolean;
+    estimatedAssets: string[];
+    /** Codes of held assets that are missing from the total. */
+    unpricedAssets: string[];
 }
 
 const COINGECKO_PUBLIC_API_URL = "https://api.coingecko.com/api/v3";
@@ -19,26 +47,6 @@ export const PRICE_STALE_TTL_MS = 60 * 60_000;
 export const PRICE_FAILURE_COOLDOWN_MS = 15_000;
 /** Upper bound on one CoinGecko request, so it cannot stall a balance response. */
 export const PRICE_REQUEST_TIMEOUT_MS = 3_000;
-
-// Map Stellar asset codes to CoinGecko IDs
-const ASSET_ID_MAP: Record<string, string> = {
-    "XLM": "stellar",
-    "USDC": "usd-coin",
-    "AQUA": "aquarius",
-    "yXLM": "stellar", // Using XLM price as proxy
-    "YUSDC": "usd-coin",
-    "BTC": "bitcoin",
-    "ETH": "ethereum",
-
-};
-
-// Fallback prices for things not on CoinGecko or stablecoins we want to force
-const FALLBACK_PRICES: Record<string, number> = {
-    "ARST": 0.001, 
-    "BRL": 0.18,   
-    "GHS": 0.08,   
-    "KES": 0.007,  
-};
 
 type CoinGeckoPrices = Record<string, Record<string, number | null> | undefined>;
 
@@ -89,7 +97,7 @@ function getCoinGeckoConfig(): { baseUrl: string; headers: Record<string, string
 async function requestCoinGeckoPrices(targetCurrency: string): Promise<CoinGeckoPrices> {
     const { baseUrl, headers } = getCoinGeckoConfig();
     const params = new URLSearchParams({
-        ids: Array.from(new Set(Object.values(ASSET_ID_MAP))).join(","),
+        ids: Array.from(new Set(Object.values(COINGECKO_IDS))).join(","),
         vs_currencies: targetCurrency,
         include_24hr_change: "true",
     });
@@ -141,8 +149,19 @@ async function getCoinGeckoPrices(targetCurrency: string): Promise<CoinGeckoPric
     return refresh;
 }
 
+
+export function unpricedAsset(currency: string = "USD"): AssetPrice {
+    return { price: null, currency, source: "unpriced", unpriced: true, isEstimate: false };
+}
+
+/** Own-key lookup, so an asset called "constructor" does not resolve. */
+function lookup(map: Readonly<Record<string, string>>, code: string): string | undefined {
+    return Object.hasOwn(map, code) ? map[code] : undefined;
+}
+
 /**
- * Get prices for multiple assets in a single batch
+ * Get prices for multiple assets in a single batch. Every requested code gets
+ * an entry; those without a usable price are flagged as unpriced.
  * @param assets Array of { code, issuer }
  * @param currency Target currency (default USD)
  */
@@ -151,41 +170,37 @@ export async function getAssetPrices(
     currency: string = "USD"
 ): Promise<Record<string, AssetPrice>> {
     const results: Record<string, AssetPrice> = {};
-    const codeToId: Record<string, string> = {};
+    const sources: Record<string, { id: string; proxyFor?: string }> = {};
 
     // 1. Resolve IDs
-    for (const asset of assets) {
-        const code = asset.code;
-        // Check map
-        if (ASSET_ID_MAP[code]) {
-            codeToId[code] = ASSET_ID_MAP[code];
-        } else if (code === 'USDC') {
-            // Redundant safety, technically covered by map/fallback usually
-            results[code] = { price: 1.0, currency, change24h: 0 };
-        } else {
-            // Fallback or 0
-            results[code] = {
-                price: FALLBACK_PRICES[code] || 0,
-                currency,
-                change24h: 0
-            };
-        }
+    for (const { code } of assets) {
+        results[code] = unpricedAsset(currency);
+        const proxyFor = lookup(PROXY_ASSETS, code);
+        const id = lookup(COINGECKO_IDS, proxyFor ?? code);
+        if (id) sources[code] = { id, proxyFor };
     }
 
     // 2. Fetch from CoinGecko (cached) and map results back
-    if (Object.keys(codeToId).length > 0) {
+    const entries = Object.entries(sources);
+    if (entries.length > 0) {
         const targetCurrency = currency.toLowerCase();
         const data = await getCoinGeckoPrices(targetCurrency);
 
-        for (const [code, id] of Object.entries(codeToId)) {
+        for (const [code, { id, proxyFor }] of entries) {
             const entry = data?.[id];
-            if (entry) {
-                results[code] = {
-                    price: entry[targetCurrency] || 0,
-                    change24h: entry[`${targetCurrency}_24h_change`] || 0,
-                    currency
-                };
-            }
+            const price = entry?.[targetCurrency];
+            if (typeof price !== "number" || !Number.isFinite(price)) continue;
+
+            const change24h = entry?.[`${targetCurrency}_24h_change`];
+            results[code] = {
+                price,
+                ...(typeof change24h === "number" ? { change24h } : {}),
+                currency,
+                source: proxyFor ? "proxy" : "live",
+                unpriced: false,
+                isEstimate: Boolean(proxyFor),
+                ...(proxyFor ? { proxyFor } : {}),
+            };
         }
     }
 
@@ -197,7 +212,7 @@ export async function getAssetPrices(
  * @param code Asset code
  * @param issuer Asset issuer
  * @param currency Target currency (only USD supported for now)
- * @returns AssetPrice
+ * @returns AssetPrice, with a null price when the asset is unpriced
  */
 export async function getAssetPrice(
     code: string,
@@ -211,23 +226,43 @@ export async function getAssetPrice(
 /**
  * Calculate the total value of a portfolio
  * @param balances List of asset balances
- * @returns Total value in USD
+ * @returns Total value in USD, with the assets that are estimated or left out
  */
 export async function calculatePortfolioValue(
     balances: AssetBalance[]
-): Promise<number> {
+): Promise<PortfolioValue> {
+    // Skip liquidity pool shares for now
+    const holdings = balances
+        .filter((balance) => balance.asset_type !== "liquidity_pool_shares")
+        .map((balance) => ({
+            code: balance.asset_code || "XLM",
+            issuer: balance.asset_issuer,
+            amount: parseFloat(balance.balance),
+        }));
+
+    const prices = await getAssetPrices(holdings);
+    const estimated = new Set<string>();
+    const unpriced = new Set<string>();
     let total = 0;
 
-    for (const balance of balances) {
-        // Skip liquidity pool shares for now
-        if (balance.asset_type === 'liquidity_pool_shares') continue;
+    for (const { code, amount } of holdings) {
+        // An empty trustline does not affect the total either way.
+        if (!(amount > 0)) continue;
 
-        const code = balance.asset_code || 'XLM';
-        const amount = parseFloat(balance.balance);
-
-        const priceData = await getAssetPrice(code, balance.asset_issuer);
-        total += amount * priceData.price;
+        const { price, isEstimate } = prices[code];
+        if (price === null) {
+            unpriced.add(code);
+            continue;
+        }
+        if (isEstimate) estimated.add(code);
+        total += amount * price;
     }
 
-    return total;
+    return {
+        total,
+        currency: "USD",
+        isEstimate: estimated.size > 0,
+        estimatedAssets: [...estimated],
+        unpricedAssets: [...unpriced],
+    };
 }
