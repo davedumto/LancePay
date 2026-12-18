@@ -101,6 +101,15 @@ export const logger = pino({
 export { redact };
 
 /**
+ * Returns a pino child logger carrying the request id so route logs can be
+ * correlated with the `x-request-id` echoed by middleware and forwarded to
+ * outbound provider calls.
+ */
+export function getRequestLogger(requestId?: string | null) {
+  return requestId ? logger.child({ requestId }) : logger;
+}
+
+/**
  * Enhanced error logging that works with the new pino logger.
  */
 export const logError = (error: unknown, errorInfo?: Record<string, unknown>) => {

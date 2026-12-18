@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { hashToken } from '@/lib/crypto'
 import { getServerEnv } from '@/lib/server-env'
+import { e2eTestClaims } from '@/lib/e2e-auth'
 
 let privyClient: PrivyClient | undefined
 
@@ -63,6 +64,9 @@ const privy = new PrivyClient(
 export async function verifyAuthToken(token: string): Promise<AuthTokenClaims | null> {
   if (process.env.NODE_ENV === 'production') getServerEnv()
 
+  const e2eClaims = e2eTestClaims(token)
+  if (e2eClaims) return e2eClaims
+
   try {
     const claims = await getPrivyClient().verifyAuthToken(token)
     if (!claims.sessionId) return claims
@@ -92,6 +96,8 @@ async function verifyAuthTokenInternal(
   token: string,
   { allowUnprovisioned }: { allowUnprovisioned: boolean },
 ): Promise<AuthTokenClaims | null> {
+  const e2eClaims = e2eTestClaims(token)
+  if (e2eClaims) return e2eClaims
   try {
     const claims = await privy.verifyAuthToken(token)
 

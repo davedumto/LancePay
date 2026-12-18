@@ -193,7 +193,11 @@ RESEND_API_KEY=re_xxx
 # MONITORING
 # ═══════════════════════════════════════════════════════════════
 SENTRY_DSN=https://xxx@sentry.io/xxx
+NEXT_PUBLIC_SENTRY_DSN=https://xxx@sentry.io/xxx
 SENTRY_AUTH_TOKEN=xxx
+SENTRY_ORG=your-org-slug
+SENTRY_PROJECT=your-project-slug
+# Optional: SENTRY_ENVIRONMENT, SENTRY_TRACES_SAMPLE_RATE (default 0.1)
 ```
 
 ---
@@ -685,32 +689,44 @@ The pino logger in `lib/logger.ts` redacts sensitive values before they reach Ve
 
 ### Error Tracking (Sentry)
 
+Sentry is wired through the `@sentry/nextjs` SDK and is **disabled unless a DSN is configured** — the app runs fine without it.
+
+| File | Runtime | DSN env var |
+|------|---------|-------------|
+| `sentry.server.config.ts` | Node.js server | `SENTRY_DSN` |
+| `sentry.edge.config.ts` | Edge | `SENTRY_DSN` |
+| `instrumentation-client.ts` | Browser | `NEXT_PUBLIC_SENTRY_DSN` |
+| `instrumentation.ts` | registers the two server configs via `register()` | — |
+
+`next.config.ts` wraps the config with `withSentryConfig`; source-map upload only runs when `SENTRY_AUTH_TOKEN` is set, with `SENTRY_ORG`/`SENTRY_PROJECT` read from env.
+
+#### PII scrubbing (`beforeSend`)
+
+Every `Sentry.init` uses `beforeSend: scrubSentryEvent` from `lib/sentry-scrub.ts`, which:
+
+- Redacts `authorization`, `cookie`, signature (`x-yc-signature`, `moonpay-signature*`, `svix-signature`) and API-key headers.
+- Recursively redacts sensitive keys: tokens, secrets, passwords, `accountNumber`/`routingNumber`/`iban`/`cardNumber`, wallet material (`secretKey`, `privateKey`, `seed`, `mnemonic`).
+- Replaces email addresses in string values with `[email]`.
+- Tags each event with `requestId` (the `x-request-id` propagated by middleware) and `route` (transaction name or request path) for correlation with pino logs.
+
+Unit tests live in `tests/lib.sentry-scrub.test.ts`.
+
 ```typescript
-// sentry.client.config.ts
+// Minimal init shape (real files add environment/release/sample-rate)
 import * as Sentry from '@sentry/nextjs'
 
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
-  environment: process.env.NEXT_PUBLIC_APP_ENV,
-  tracesSampleRate: 0.1,
+  beforeSend: (event) => scrubSentryEvent(event),
 })
 ```
 
 ### Health Checks
 
-```typescript
-// app/api/health/route.ts
-export async function GET() {
-  const checks = {
-    database: await checkDatabase(),
-    redis: await checkRedis(),
-    blockchain: await checkBlockchainRPC(),
-  }
-  
-  const healthy = Object.values(checks).every(c => c.status === 'ok')
-  return Response.json(checks, { status: healthy ? 200 : 503 })
-}
-```
+Two side-effect-free endpoints exist for uptime monitors:
+
+- `GET /api/health` — liveness; returns `{ "status": "ok" }` without touching dependencies.
+- `GET /api/health/ready` — readiness; probes Postgres (`SELECT 1`), Horizon (root request) and Resend configuration with ~2.5s timeouts. Returns `200` when all are `ok`, otherwise `503` with per-dependency `{ status, latencyMs }` — no secrets or hostnames. Point your uptime monitor at `/api/health/ready` and alert on non-200.
 
 ---
 
