@@ -226,6 +226,35 @@ SENTRY_AUTH_TOKEN=xxx
 }
 ```
 
+### Function Regions & Duration (`vercel.json`)
+
+`vercel.json` pins every function to a single region and sets explicit
+`maxDuration` budgets for the long-running route families:
+
+| Setting | Value | Rationale |
+| ------- | ----- | --------- |
+| `regions` | `["iad1"]` (US East) | Matches the Neon project's `us-east-1` region (`DATABASE_URL` host `*.us-east-1.aws.neon.tech`). Running functions next to the database removes ~70-80 ms of round-trip per query, which dominates list endpoints that fan out into many Prisma calls. |
+| `functions["app/api/cron/**"].maxDuration` | `60`s | Cron handlers (`cancel-overdue-invoices`, `process-webhook-retries`, `recompute-trust-scores`, `execute-account-deletions`) batch over rows and call external providers; measured worst case is a full retry sweep of `webhookDelivery` rows plus Horizon/off-ramp calls. |
+| `functions["app/api/webhooks/**"].maxDuration` | `30`s | Inbound provider webhooks (MoonPay, offramp, Privy) must verify signatures, settle invoices inside a Prisma transaction, and send email before acknowledging; 30s covers provider-side latency spikes. |
+| `functions["*pdf*"].maxDuration` | `60`s | `@react-pdf/renderer` document generation for invoices, client statements, and PDF regeneration is CPU-bound and scales with invoice line count. |
+
+**Duration limits per Vercel plan:** Hobby allows `maxDuration` up to **60s** on
+serverless functions (and crons are limited to once per day on Hobby — the
+`*/5 * * * *` retry cron requires Pro). Pro supports up to **300s** (5 min,
+extendable to 800s on Fluid compute); Enterprise up to **900s**. The values
+above fit Hobby/Pro; raise them only after measuring p95 durations in
+observability, since billed duration accrues per invocation.
+
+**Cron idempotency:** every cron route must be safe to re-run after a
+timeout. `process-webhook-retries` claims rows with a conditional
+`updateMany(status IN pending/failed -> processing)` so a concurrent or
+repeated sweep cannot double-deliver; `execute-account-deletions` claims
+`accountDeletionRequest` rows the same way (`pending -> in_progress`);
+`cancel-overdue-invoices` only transitions invoices still `pending` inside a
+transaction, and `recompute-trust-scores` is a pure recomputation that
+skips unchanged users. A killed invocation therefore leaves work in a
+claimable state for the next run.
+
 ### Neon Setup
 
 ```bash
