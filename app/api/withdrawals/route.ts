@@ -1,4 +1,4 @@
-import { logError } from "@/lib/logger";
+import { logError, logger } from "@/lib/logger";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { verifyAuthToken } from "@/lib/auth";
@@ -10,6 +10,13 @@ import { initiateOfframp } from "@/lib/offramp";
 import { debitDelegatedUSDC, getAccountBalance } from "@/lib/stellar";
 import { reserveWithdrawalInTransaction } from "@/lib/withdrawal-ledger";
 import { parsePositiveMoney } from "@/lib/money";
+import { getActiveDelegatedSigner } from "@/lib/delegated-signer";
+import {
+  assertWithinWithdrawalLimits,
+  getDailyWithdrawalTotal,
+  withdrawalLimitsFromEnv,
+  WithdrawalLimitError,
+} from "@/lib/withdrawal-limits";
 
 // Idempotency cache: a duplicate submission with the same key is a no-op.
 // The primary guard is the `idempotencyKey` unique column on Transaction
@@ -38,22 +45,42 @@ async function deductStellarUSDC(
   amount: number,
   reference: string,
 ) {
-  const delegateSecretKey = process.env.WITHDRAWAL_DELEGATE_SECRET_KEY;
+  const signer = getActiveDelegatedSigner();
   const treasuryAddress = process.env.TREASURY_WALLET_ADDRESS;
-  if (!delegateSecretKey || !treasuryAddress) {
+  if (!signer || !treasuryAddress) {
     throw new Error("Withdrawal delegate signer is not configured");
   }
 
   // debitDelegatedUSDC returns a StellarPaymentResult; keep the hash and
-  // surface pending_confirmation so callers can reconcile later.
+  // surface pending_confirmation so callers can reconcile later. The keyId
+  // identifies which delegated key signed so rotations can be audited.
   const result = await debitDelegatedUSDC(
-    delegateSecretKey,
+    signer.secretKey,
     userAddress,
     treasuryAddress,
     amount.toString(),
     reference,
   );
-  return { success: true, txHash: result.hash, status: result.status };
+  logger.info(
+    {
+      event: "delegated_usdc.debit_signed",
+      signingKeyId: signer.keyId,
+      signingPublicKey: signer.publicKey,
+      fromPublicKey: userAddress,
+      amount: amount.toString(),
+      reference,
+      txHash: result.hash,
+      txStatus: result.status,
+    },
+    "Delegated USDC withdrawal debit signed",
+  );
+  return {
+    success: true,
+    txHash: result.hash,
+    status: result.status,
+    signingKeyId: signer.keyId,
+    signingPublicKey: signer.publicKey,
+  };
 }
 
 export async function GET(request: NextRequest) {
@@ -275,6 +302,30 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid amount" }, { status: 400 });
     }
 
+    // Pre-signing limits: bound what a compromised or buggy path can move per
+    // transaction and per user per day before any Stellar tx is built.
+    try {
+      const dailyUsedUsdc = await getDailyWithdrawalTotal(prisma, user.id);
+      assertWithinWithdrawalLimits({
+        amountUsdc: Number(ledgerAmount.toString()),
+        dailyUsedUsdc,
+        limits: withdrawalLimitsFromEnv(),
+      });
+    } catch (error) {
+      if (error instanceof WithdrawalLimitError) {
+        return NextResponse.json(
+          {
+            error: error.message,
+            code: error.code,
+            limit: error.limit,
+            limitValue: error.limitValue,
+          },
+          { status: 422 },
+        );
+      }
+      throw error;
+    }
+
     const reference = `wd_${nanoid(10)}`;
 
     const transaction = await prisma.$transaction(async (tx) => {
@@ -312,6 +363,7 @@ export async function POST(request: NextRequest) {
     // this outright if the wallet is actually underfunded - the off-ramp is
     // never reached unless the debit genuinely succeeded.
     let deductionTxHash: string;
+    let signingKeyId: string | undefined;
     try {
       const deduction = await deductStellarUSDC(
         user.wallet.address,
@@ -319,6 +371,7 @@ export async function POST(request: NextRequest) {
         reference,
       );
       deductionTxHash = deduction.txHash;
+      signingKeyId = deduction.signingKeyId;
     } catch (error: any) {
       const status = error?.type === "insufficient_funds" ? 400 : 502;
       return NextResponse.json(
@@ -358,6 +411,7 @@ export async function POST(request: NextRequest) {
         bankAccountId,
         externalId: offrampResponse.transactionId,
         txHash: deductionTxHash,
+        ...(signingKeyId ? { signingKeyId } : {}),
         ...(typeof idempotencyKey === "string" && idempotencyKey.length > 0
           ? { idempotencyKey }
           : {}),

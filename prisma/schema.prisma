@@ -509,6 +509,7 @@ model Transaction {
   reconciliationStatus      String    @default("pending") @db.VarChar(20)
   reconciliationReason      String?   @db.VarChar(30)
   reconciliationAttemptedAt DateTime?
+  signingKeyId              String?   @db.VarChar(50)
 
   user           User            @relation(fields: [userId], references: [id])
   invoice        Invoice?        @relation(fields: [invoiceId], references: [id])
@@ -2395,4 +2396,12 @@ model PushSubscription {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+model SystemConfig {
+  key       String   @id
+  value     String
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
