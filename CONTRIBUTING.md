@@ -103,12 +103,14 @@ git push origin feat-add-currency-converter
 2. Click "Pull Requests" → "New Pull Request"
 3. Click "compare across forks"
 4. Select your fork and branch
-5. Fill out the PR template with:
+5. Fill out the PR template (`.github/pull_request_template.md` — applied automatically) with:
    - **Title:** Clear, descriptive title (e.g., "Add Yellow Card withdrawal integration")
    - **Description:** What changes you made and why
    - **Related Issue:** Link to any related issues (e.g., "Closes #123")
    - **Testing:** How you tested your changes
-6. Click "Create Pull Request"
+   - **Money-Path Review Checklist:** If your change touches withdrawals, payout batches, collective wallets, webhooks/settlement, fees, auth, contracts, or `prisma/schema.prisma`, complete every item — tests, `Decimal` money handling, idempotency, authN/authZ, and audit logging — or explain why it does not apply
+6. Request review from the [CODEOWNERS](./.github/CODEOWNERS) for the paths you touched; `main` requires code-owner approval before merge (see `docs/DEVOPS.md` → Branch protection & required reviews)
+7. Click "Create Pull Request"
 
 ---
 
@@ -167,7 +169,7 @@ Add screenshots for UI changes
 
 ### Prerequisites
 
-- Node.js 20+ (see `engines` in package.json)
+- Node.js 22 (see `.nvmrc` — run `nvm use`; `engines` in package.json enforces `>=22 <23` via `engine-strict`)
 - npm 10+ — this repo is **npm-only**: `packageManager` is pinned and CI
   installs with `npm ci`. Do not commit `pnpm-lock.yaml`, `yarn.lock` or
   `bun.lock*`; a CI check rejects them. If you use corepack,
