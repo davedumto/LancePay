@@ -186,6 +186,42 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Require tests for new route handlers
+        run: node scripts/check-route-tests.mjs --base "origin/${{ github.base_ref }}"
+
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install dependencies
+        # npm ci fails when package.json and package-lock.json disagree,
+        # which is the lockfile integrity gate for this repo.
+        run: npm ci
+
+      - name: License policy check
+        run: node scripts/check-licenses.mjs
+
+      - name: Report unused dependencies
+        run: node scripts/check-unused-deps.mjs --json
+
+      # Informational only: the repo has known advisories tracked separately;
+      # `npm run audit` is the manual gate until they are remediated.
+      - name: Audit for known vulnerabilities
+        continue-on-error: true
+        run: npm audit --audit-level=high
       - name: Install gitleaks
         run: |
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz \
