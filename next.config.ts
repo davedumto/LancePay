@@ -1,4 +1,12 @@
 import type { NextConfig } from "next";
+import bundleAnalyzer from "@next/bundle-analyzer";
+
+// Bundle analyzer is opt-in: `ANALYZE=true npm run analyze` (or
+// `npm run analyze`) opens the interactive treemap report. Regular
+// `next build` is unaffected. See docs/BUNDLE_BUDGET.md.
+const withBundleAnalyzer = bundleAnalyzer({
+  enabled: process.env.ANALYZE === "true",
+});
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -6,4 +14,4 @@ const nextConfig: NextConfig = {
   // `typescript.ignoreBuildErrors`: CI also runs `npm run typecheck`.
 };
 
-export default nextConfig;
+export default withBundleAnalyzer(nextConfig);

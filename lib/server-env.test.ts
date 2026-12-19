@@ -12,6 +12,7 @@ function validEnv(): Record<string, string | undefined> {
     NEXT_PUBLIC_STELLAR_NETWORK: 'testnet',
     NEXT_PUBLIC_STELLAR_HORIZON_URL: 'https://horizon-testnet.stellar.org',
     STELLAR_FUNDING_WALLET_SECRET: Keypair.random().secret(),
+    TREASURY_WALLET_ADDRESS: Keypair.random().publicKey(),
     NEXT_PUBLIC_PRIVY_APP_ID: 'privy-app-id',
     PRIVY_APP_SECRET: 'privy-app-secret',
     OFFRAMP_API_KEY: 'offramp-key',
@@ -76,6 +77,35 @@ describe('server environment validation', () => {
     const invalid = validEnv()
     invalid.NEXT_PUBLIC_STELLAR_NETWORK = 'local'
     expect(() => validateServerEnv(invalid, 'production')).toThrow('NEXT_PUBLIC_STELLAR_NETWORK')
+  })
+
+  it('exposes the treasury wallet address on the resolved config', () => {
+    const env = validEnv()
+    const config = validateServerEnv(env, 'production')
+    expect(config.treasuryWalletAddress).toBe(env.TREASURY_WALLET_ADDRESS)
+  })
+
+  it('fails production startup when TREASURY_WALLET_ADDRESS is missing', () => {
+    const env = validEnv()
+    delete env.TREASURY_WALLET_ADDRESS
+    expect(() => validateServerEnv(env, 'production')).toThrow('TREASURY_WALLET_ADDRESS')
+  })
+
+  it('fails production startup when TREASURY_WALLET_ADDRESS is malformed', () => {
+    const env = validEnv()
+    env.TREASURY_WALLET_ADDRESS = 'GTREASURYADDRESS'
+    expect(() => validateServerEnv(env, 'production')).toThrow('TREASURY_WALLET_ADDRESS')
+  })
+
+  it('warns when the treasury address equals the funding wallet', () => {
+    const funding = Keypair.random()
+    const env = validEnv()
+    env.STELLAR_FUNDING_WALLET_SECRET = funding.secret()
+    env.TREASURY_WALLET_ADDRESS = funding.publicKey()
+
+    const warn = vi.fn()
+    expect(() => validateServerEnv(env, 'production', warn)).not.toThrow()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('equals the funding wallet'))
   })
 })
 
