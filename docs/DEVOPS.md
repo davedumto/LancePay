@@ -545,7 +545,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
           cache: 'npm'
       
       - name: Install dependencies
@@ -578,6 +578,42 @@ jobs:
           vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
           vercel-args: '--prod'
 ```
+
+### Node.js version
+
+The canonical Node.js version is **Node.js 22**, defined once in `.nvmrc`
+(`22`). Every other source must agree with it:
+
+- `package.json` → `engines.node` is `>=22 <23`, and `.npmrc` sets
+  `engine-strict=true`, so `npm ci`/`npm install` fails on any other major.
+- `.github/workflows/*.yml` → every `actions/setup-node` step uses
+  `node-version-file: .nvmrc`; literal `node-version:` pins are rejected.
+- `scripts/check-node-version.mjs` runs in CI and fails the build when
+  `.nvmrc`, `engines.node`, the workflows, or this document drift apart.
+
+Local dev: `nvm use` (or `nvm install`) reads `.nvmrc` automatically.
+
+**Vercel:** the Vercel project must be configured to build on Node.js 22.x
+(Project Settings → General → Node.js Version). Vercel does not read `.nvmrc`
+for the build image; set it explicitly to `22.x` so deployments match CI —
+native modules such as `bcrypt` and `fetch` semantics differ across majors.
+
+### Branch protection & required reviews
+
+The `main` branch must have branch protection enabled (Settings → Branches →
+Branch protection rules for `main`):
+
+- Require a pull request before merging, with **at least 1 approval**.
+- **Require review from Code Owners** — `.github/CODEOWNERS` assigns owners for
+  money paths (`app/api/withdrawals`, `app/api/payout-batches`,
+  `app/api/collective-wallets`, `lib/withdrawal-ledger.ts`, `lib/stellar.ts`,
+  `app/api/webhooks`), auth (`lib/auth.ts`, `middleware.ts`,
+  `app/api/admin`), contracts (`contracts/`), and `prisma/schema.prisma`.
+- Require status checks to pass (CI `lint`, `test`, `build`, `secret-scan`).
+
+Authors must complete the money-path review checklist in
+`.github/pull_request_template.md` (tests, Decimal money handling,
+idempotency, auth, audit logging) before requesting review.
 
 ### Database Migrations with Neon Branching
 

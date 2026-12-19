@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
 import { verifyAuthToken } from '@/lib/auth'
-import { sharedCache } from '@/lib/shared-cache'
+import { invalidateKillSwitchCache } from '@/lib/kill-switch'
 import { isAdmin } from '@/lib/authorization'
 
 const disengageKillSwitchSchema = z.object({
@@ -153,7 +153,7 @@ export async function POST(
     })
 
     // 2. Clear cache entry AFTER DB update succeeds
-    sharedCache.delete(`killswitch:${cleanKey}`)
+    invalidateKillSwitchCache(cleanKey)
 
     logger.info(
       { key: cleanKey, incidentRef, adminId: admin.id, elapsedSeconds },
