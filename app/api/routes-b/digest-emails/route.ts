@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { isEnabled } from '@/lib/feature-flags'
 
 // GET  /api/routes-b/digest-emails — get the authenticated user's recurring digest email settings
 // POST /api/routes-b/digest-emails — create or update the authenticated user's digest email settings
@@ -55,6 +56,24 @@ export async function POST(request: NextRequest) {
     }
     if (enabled !== undefined && typeof enabled !== 'boolean') {
       return NextResponse.json({ error: 'enabled must be a boolean' }, { status: 400 })
+    }
+
+    // Reference feature-flag integration: the 'monthly' digest cadence rolls
+    // out via the `digest-emails.monthly` flag (cohort rules / percentage
+    // rollout managed in /api/admin/feature-flags). Missing or disabled flag
+    // keeps monthly unavailable.
+    if (frequency === 'monthly') {
+      const monthlyEnabled = await isEnabled('digest-emails.monthly', {
+        userId: user.id,
+        email: user.email,
+        role: user.role,
+      })
+      if (!monthlyEnabled) {
+        return NextResponse.json(
+          { error: 'Monthly digest emails are not yet available for your account', code: 'FEATURE_DISABLED' },
+          { status: 403 },
+        )
+      }
     }
 
     const settings = await prisma.digestEmailSettings.upsert({

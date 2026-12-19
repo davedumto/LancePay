@@ -10,6 +10,7 @@ import { initiateOfframp } from "@/lib/offramp";
 import { debitDelegatedUSDC, getAccountBalance } from "@/lib/stellar";
 import { reserveWithdrawalInTransaction } from "@/lib/withdrawal-ledger";
 import { parsePositiveMoney } from "@/lib/money";
+import { killSwitchGuard, KILL_SWITCH_KEYS } from "@/lib/kill-switch";
 
 // Idempotency cache: a duplicate submission with the same key is a no-op.
 // The primary guard is the `idempotencyKey` unique column on Transaction
@@ -100,6 +101,9 @@ export async function POST(request: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: "User not found" }, { status: 404 });
   }
+
+  const killSwitch = await killSwitchGuard(KILL_SWITCH_KEYS.withdrawals);
+  if (killSwitch) return killSwitch;
 
   let body: any = {};
   try {
