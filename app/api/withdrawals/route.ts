@@ -11,6 +11,7 @@ import { debitDelegatedUSDC, getAccountBalance } from "@/lib/stellar";
 import { reserveWithdrawalInTransaction } from "@/lib/withdrawal-ledger";
 import { parsePositiveMoney } from "@/lib/money";
 import { AppError, withApiErrors } from "@/lib/app-error";
+import { killSwitchGuard, KILL_SWITCH_KEYS } from "@/lib/kill-switch";
 
 // Idempotency cache: a duplicate submission with the same key is a no-op.
 // The primary guard is the `idempotencyKey` unique column on Transaction
@@ -84,6 +85,8 @@ export const GET = withApiErrors(async (request: NextRequest) => {
 });
 
 export const POST = withApiErrors(async (request: NextRequest) => {
+export async function POST(request: NextRequest) {
+  const requestId = request.headers.get("x-request-id");
   const authHeader = request.headers.get("authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     throw AppError.unauthorized();
@@ -101,6 +104,9 @@ export const POST = withApiErrors(async (request: NextRequest) => {
   if (!user) {
     throw AppError.notFound("User not found");
   }
+
+  const killSwitch = await killSwitchGuard(KILL_SWITCH_KEYS.withdrawals);
+  if (killSwitch) return killSwitch;
 
   let body: any = {};
   try {
@@ -295,10 +301,15 @@ export const POST = withApiErrors(async (request: NextRequest) => {
           bankCode: bankAccount.bankCode,
           accountName: bankAccount.accountName,
         },
-      });
+      }, { requestId: requestId ?? undefined });
     } catch (error: any) {
       logError(error, { context: "Off-ramp initiation failed:" });
       throw new AppError(500, "UPSTREAM_ERROR", error.message || "Withdrawal provider error");
+      logError(error, { context: "Off-ramp initiation failed:", requestId });
+      return NextResponse.json(
+        { error: error.message || "Withdrawal provider error" },
+        { status: 500 },
+      );
     }
 
     const finalTransaction = await prisma.transaction.create({

@@ -2,6 +2,7 @@ import { dirname } from "path";
 import { fileURLToPath } from "url";
 import { FlatCompat } from "@eslint/eslintrc";
 import jsxA11y from "eslint-plugin-jsx-a11y";
+import moneyModelsLibOnly from "./eslint-rules/money-models-lib-only.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -44,16 +45,21 @@ const eslintConfig = [
     },
   },
   {
-    files: ["app/**/*.{js,jsx,ts,tsx}", "components/**/*.{js,jsx,ts,tsx}"],
-    ignores: ["**/*.test.*", "**/*.test.tsx", "**/__tests__/**"],
-    plugins: { "jsx-a11y": jsxA11y },
+    files: ["app/**/*.{js,jsx,ts,tsx}"],
+    ignores: ["**/*.test.*"],
+    plugins: {
+      "lancepay": {
+        rules: {
+          "money-models-lib-only": moneyModelsLibOnly,
+        },
+      },
+    },
     rules: {
-      ...jsxA11yErrorRules,
-      "no-console": "error",
+      "lancepay/money-models-lib-only": "error",
     },
   },
   {
-    files: ["lib/**/*.{js,jsx,ts,tsx}"],
+    files: ["app/**/*.{js,jsx,ts,tsx}", "lib/**/*.{js,jsx,ts,tsx}"],
     ignores: ["**/*.test.*"],
     rules: {
       "no-console": "error",

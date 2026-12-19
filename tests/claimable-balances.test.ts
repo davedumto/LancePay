@@ -4,6 +4,7 @@ import {
   CLAIMABLE_BALANCE_PLANNED_ROUTES,
   isOpNoTrustError,
   mapClaimableBalanceError,
+  shouldFallBackToClaimableBalance,
 } from '@/lib/claimable-balances'
 
 describe('Claimable Balances Helpers and Constants', () => {
@@ -70,7 +71,31 @@ describe('Claimable Balances Helpers and Constants', () => {
     })
   })
 
+  describe('shouldFallBackToClaimableBalance', () => {
+    it.each([
+      ['no_destination', true],
+      ['no_trustline', true],
+      ['insufficient_funds', false],
+      ['line_full', false],
+      ['payment_failed', false],
+    ])('returns for a %s error: %s', (type, expected) => {
+      expect(shouldFallBackToClaimableBalance({ type, message: 'failed' })).toBe(expected)
+    })
+
+    it('returns false for untyped errors and empty input', () => {
+      expect(shouldFallBackToClaimableBalance(new Error('op_no_trust'))).toBe(false)
+      expect(shouldFallBackToClaimableBalance('no_trustline')).toBe(false)
+      expect(shouldFallBackToClaimableBalance(null)).toBe(false)
+    })
+  })
+
   describe('mapClaimableBalanceError', () => {
+    it('maps a typed no_trustline error to the standard guidance', () => {
+      expect(mapClaimableBalanceError({ type: 'no_trustline', message: 'failed' })).toBe(
+        OP_NO_TRUST_ERROR_MESSAGE,
+      )
+    })
+
     it('maps op_no_trust error to the standard human-readable guidance', () => {
       const mapped = mapClaimableBalanceError('Transaction failed with op_no_trust')
       expect(mapped).toBe(OP_NO_TRUST_ERROR_MESSAGE)

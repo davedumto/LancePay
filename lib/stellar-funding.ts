@@ -108,6 +108,7 @@ class StellarFundingError extends Error {
 type HorizonErrorLike = {
   response?: {
     status?: number
+    headers?: Record<string, unknown>
     data?: {
       extras?: {
         result_codes?: {
@@ -123,6 +124,8 @@ const RETRY_POLICY = {
   maxAttempts: 3,
   baseDelayMs: 750,
   maxDelayMs: 8000,
+  /** Upper bound on one funding submission, including every retry and wait. */
+  maxTotalMs: 30_000,
 }
 
 /**
@@ -226,10 +229,37 @@ function isRetryableError(e: unknown): boolean {
   const code = (e as HorizonErrorLike & { code?: string })?.code
   if (code === 'ECONNABORTED' || code === 'ETIMEDOUT') return true
 
-  // Common transient transaction codes
-  if (tx === 'tx_bad_seq') return true
+  // Common transient transaction codes. tx_too_late means the time bounds
+  // expired before inclusion; the next attempt rebuilds with fresh ones.
+  if (tx === 'tx_bad_seq' || tx === 'tx_too_late') return true
 
   return false
+}
+
+/**
+ * Whether the error proves this transaction never landed, so there is no need
+ * to look its hash up: a 429 is refused before reaching the network, and an
+ * expired transaction can no longer be included.
+ */
+function isDefinitelyNotApplied(e: unknown): boolean {
+  const { status, tx } = extractResultCodes(e)
+  return status === 429 || tx === 'tx_too_late'
+}
+
+/**
+ * Parse Retry-After from a 429, as either delta-seconds or an HTTP date.
+ */
+function getRetryAfterMs(e: unknown): number | undefined {
+  const { response } = e as HorizonErrorLike
+  if (response?.status !== 429) return undefined
+
+  const raw = response.headers?.['retry-after']
+  const value = raw === undefined || raw === null ? '' : String(raw).trim()
+  if (!value) return undefined
+  if (/^\d+$/.test(value)) return Number(value) * 1000
+
+  const retryAt = Date.parse(value)
+  return Number.isNaN(retryAt) ? undefined : Math.max(0, retryAt - Date.now())
 }
 
 function isAlreadyExistsError(e: unknown): boolean {
@@ -259,6 +289,38 @@ function computeBackoffMs(attempt: number): number {
   return exp + jitter
 }
 
+/**
+ * Reject once `deadline` passes so a hung request cannot outlive the budget.
+ * The underlying request is not cancelled; `context` identifies it.
+ */
+async function withinDeadline<T>(
+  work: Promise<T>,
+  deadline: number,
+  destination: string,
+  context: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expiry = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () =>
+        reject(
+          new StellarFundingError(
+            `Funding time budget exceeded while ${context}.`,
+            'RETRY_BUDGET_EXCEEDED',
+            destination
+          )
+        ),
+      Math.max(0, deadline - Date.now())
+    )
+  })
+
+  try {
+    return await Promise.race([work, expiry])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function getNativeBalanceStroops(server: Horizon.Server, publicKey: string): Promise<bigint> {
   const account = await server.loadAccount(publicKey)
   const native = account.balances.find((b) => b.asset_type === 'native')
@@ -274,6 +336,7 @@ async function getNativeBalanceStroops(server: Horizon.Server, publicKey: string
 
 /**
  * Submit createAccount with bounded retries for transient errors.
+ * Attempts, waits and lookups share one RETRY_POLICY.maxTotalMs budget.
  * Handles "already exists" as a skip (idempotent success).
  */
 async function submitCreateAccountWithRetry(params: {
@@ -285,10 +348,17 @@ async function submitCreateAccountWithRetry(params: {
 }): Promise<{ status: 'funded' | 'skipped'; txHash?: string; reason?: string }> {
   const { server, networkPassphrase, fundingKeypair, destination, startingBalanceXlm } = params
 
+  const deadline = Date.now() + RETRY_POLICY.maxTotalMs
+
   for (let attempt = 1; attempt <= RETRY_POLICY.maxAttempts; attempt++) {
     let transactionHash: string | undefined
     try {
-      const sourceAccount = await server.loadAccount(fundingKeypair.publicKey())
+      const sourceAccount = await withinDeadline(
+        server.loadAccount(fundingKeypair.publicKey()),
+        deadline,
+        destination,
+        'loading the funding account'
+      )
 
       const tx = new TransactionBuilder(sourceAccount, {
         fee: String(BASE_FEE),
@@ -307,7 +377,12 @@ async function submitCreateAccountWithRetry(params: {
 
       transactionHash = tx.hash().toString('hex')
 
-      const result = await server.submitTransaction(tx)
+      const result = await withinDeadline(
+        server.submitTransaction(tx),
+        deadline,
+        destination,
+        `submitting transaction ${transactionHash}, which may still be applied`
+      )
 
       logger.info({
         destination,
@@ -318,30 +393,48 @@ async function submitCreateAccountWithRetry(params: {
 
       return { status: 'funded', txHash: result.hash }
     } catch (e) {
+      if (e instanceof StellarFundingError) throw e
+
       if (isAlreadyExistsError(e)) {
         return { status: 'skipped', reason: 'destination_already_exists' }
       }
 
       if (isRetryableError(e)) {
-        if (transactionHash) {
+        if (transactionHash && !isDefinitelyNotApplied(e)) {
           try {
-            const submitted = await withHorizonReadRetry(() =>
-              server.transactions().transaction(transactionHash!).call()
+            const submitted = await withinDeadline(
+              withHorizonReadRetry(() =>
+                server.transactions().transaction(transactionHash!).call()
+              ),
+              deadline,
+              destination,
+              `confirming transaction ${transactionHash}, which may still be applied`
             )
             return {
               status: 'funded',
               txHash: (submitted as { hash?: string }).hash || transactionHash,
             }
           } catch (lookupError) {
-            if ((lookupError as HorizonErrorLike)?.response?.status !== 404) {
-              throw lookupError
-            }
+            // createAccount is idempotent (op_already_exists), so resubmitting
+            // is safe even when a busy Horizon cannot confirm the outcome.
+            const notFound = extractResultCodes(lookupError).status === 404
+            if (!notFound && !isRetryableError(lookupError)) throw lookupError
           }
         }
 
         if (attempt >= RETRY_POLICY.maxAttempts) throw e
 
-        const delay = computeBackoffMs(attempt)
+        // Never retry sooner than Retry-After asks; jitter keeps concurrent
+        // signups from retrying in lockstep.
+        const retryAfterMs = getRetryAfterMs(e)
+        const delay =
+          retryAfterMs === undefined
+            ? computeBackoffMs(attempt)
+            : retryAfterMs + Math.floor(Math.random() * 250)
+
+        // Waiting past the budget would only hang the caller.
+        if (Date.now() + delay >= deadline) throw e
+
         logger.warn({
           destination,
           attempt,
@@ -453,7 +546,12 @@ export async function fundNewWallet(destination: string): Promise<FundResult> {
   const fundingKeypair = keypairFromSecret(cfg.fundingSecret)
 
   try {
-    const exists = await destinationExists(server, destination)
+    // A rate-limited or unavailable Horizon must not end funding here: the
+    // submission retries on its own and reports an existing account as skipped.
+    const exists = await destinationExists(server, destination).catch((e: unknown) => {
+      if (isRetryableError(e)) return false
+      throw e
+    })
     if (exists) {
       const lowBalance = await isFundingWalletLowBalance({
         server,
