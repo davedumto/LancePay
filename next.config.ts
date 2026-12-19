@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs";
 import bundleAnalyzer from "@next/bundle-analyzer";
 
 // Bundle analyzer is opt-in: `ANALYZE=true npm run analyze` (or
@@ -14,4 +15,12 @@ const nextConfig: NextConfig = {
   // `typescript.ignoreBuildErrors`: CI also runs `npm run typecheck`.
 };
 
+// Source-map upload only runs when SENTRY_AUTH_TOKEN is set; org/project are
+// read from env so no project identifiers live in the repo.
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+});
 export default withBundleAnalyzer(nextConfig);

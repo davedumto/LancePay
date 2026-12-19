@@ -51,6 +51,66 @@ docker stop lancepay-pg-test
 
 When `DATABASE_URL` is not set, `tests/integration/withdrawals-and-moonpay.test.ts` skips its database cases so unit runs do not fail without Postgres.
 
+## End-to-End Tests (Playwright)
+
+`e2e/` contains Playwright specs that drive the real Next.js app against the
+integration database with stubbed external providers.
+
+### Architecture
+
+- `playwright.config.ts` starts two `webServer` processes:
+  - `e2e/mock-providers/server.mjs` — stubs Stellar Horizon (`/horizon/*`:
+    accounts, fee_stats, transaction submission) and the off-ramp provider
+    (`/offramp/*`: withdrawal create + status). State is inspectable at
+    `GET /__state`.
+  - `npm run dev -p 3100` — the app wired to the stubs via env vars
+    (`NEXT_PUBLIC_STELLAR_HORIZON_URL`, `OFFRAMP_API_URL`, …) generated in
+    `e2e/stubs.ts`.
+- **Test auth**: `E2E_TEST_MODE=1` enables `lib/e2e-auth.ts`, which accepts
+  bearer tokens of the form `e2e-test-<privyId>` as verified claims. It is
+  inert unless the env var is set **and** `NODE_ENV !== 'production'`.
+- `e2e/fixtures.ts` seeds users (user + wallet + approved KYC + cleared
+  sanctions + optional bank account) directly through Prisma.
+
+### Running locally
+
+```bash
+# 1. Integration database (see Postgres Integration Tests above)
+export DATABASE_URL="postgresql://postgres:postgres@localhost:5432/lancepay_test"
+npx prisma migrate deploy
+
+# 2. Browsers (once)
+npx playwright install --with-deps chromium
+
+# 3. Suite
+npm run test:e2e
+```
+
+Reports land in `playwright-report/` and `test-results/` (traces are captured
+on first retry; screenshots on failure).
+
+### Covered flows
+
+`e2e/main-flow.spec.ts` scripts create invoice → public pay page → signed
+MoonPay webhook (`transaction_completed`) → invoice `paid` → withdrawal →
+mock Horizon debit + mock off-ramp payout, asserting provider state via
+`/__state`.
+
+### CI
+
+`.github/workflows/e2e.yml` runs the suite on pull requests that touch
+`app/`, `lib/`, `e2e/`, `prisma/`, `playwright.config.ts` or dependency
+files, using a Postgres service container and `prisma migrate deploy`.
+Artifacts (report + traces) upload on failure.
+
+### Adding flows
+
+- Seed data with `seedUser()` / `cleanupUser()` from `e2e/fixtures.ts`.
+- Authenticate API calls with `Authorization: Bearer ${user.token}`.
+- Sign MoonPay webhooks with `MOONPAY_WEBHOOK_KEY` (`t=<ts>,s=<hmac>` over
+  `<ts>.<body>`) — see `moonPaySignature()` in the spec.
+- Extend `e2e/mock-providers/server.mjs` for new provider endpoints; keep
+  stubs side-effect-free and record state under `/__state`.
 ## Mocking conventions
 
 Unit tests mock at the **module boundary**, never inside the code under test.

@@ -83,6 +83,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const requestId = request.headers.get("x-request-id");
   const authHeader = request.headers.get("authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -339,9 +340,9 @@ export async function POST(request: NextRequest) {
           bankCode: bankAccount.bankCode,
           accountName: bankAccount.accountName,
         },
-      });
+      }, { requestId: requestId ?? undefined });
     } catch (error: any) {
-      logError(error, { context: "Off-ramp initiation failed:" });
+      logError(error, { context: "Off-ramp initiation failed:", requestId });
       return NextResponse.json(
         { error: error.message || "Withdrawal provider error" },
         { status: 500 },

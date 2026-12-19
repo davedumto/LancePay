@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import { getServerEnv } from '@/lib/server-env'
+import { requestIdHeader } from '@/lib/request-id'
 
 /**
  * Default request timeout for off-ramp API calls. A hung provider request
@@ -88,7 +89,13 @@ function offrampHeaders(apiKey: string, apiSecret: string, signedPayload: string
  * and throws OfframpUnknownOutcomeError — the outcome is unknown and a
  * status lookup is required before any retry.
  */
-export async function initiateOfframp(params: {
+export interface OfframpCallOptions {
+  /** Propagated as `x-request-id` for provider-side correlation. */
+  requestId?: string
+}
+
+export async function initiateOfframp(
+  params: {
   amount: number          // USDC amount
   reference: string       // unique withdrawal ID, sent as Idempotency-Key
   bankAccount: {
@@ -96,7 +103,7 @@ export async function initiateOfframp(params: {
     bankCode: string
     accountName: string
   }
-}): Promise<{ transactionId: string; status: string }> {
+}, options?: OfframpCallOptions): Promise<{ transactionId: string; status: string }> {
   const { apiKey, apiSecret, apiUrl } = offrampConfig()
 
   const payload = JSON.stringify(params)
@@ -107,6 +114,7 @@ export async function initiateOfframp(params: {
       method: 'POST',
       headers: {
         ...offrampHeaders(apiKey, apiSecret, payload),
+        ...requestIdHeader(options?.requestId),
         'Idempotency-Key': params.reference,
       },
       body: payload,
@@ -154,6 +162,7 @@ export async function initiateOfframp(params: {
  */
 export async function getOfframpWithdrawalStatus(
   reference: string,
+  options?: OfframpCallOptions,
 ): Promise<{ transactionId?: string; status?: string } | null> {
   const { apiKey, apiSecret, apiUrl } = offrampConfig()
 
@@ -163,7 +172,10 @@ export async function getOfframpWithdrawalStatus(
       `${apiUrl}/withdrawals/${encodeURIComponent(reference)}`,
       {
         method: 'GET',
-        headers: offrampHeaders(apiKey, apiSecret, reference),
+        headers: {
+          ...offrampHeaders(apiKey, apiSecret, reference),
+          ...requestIdHeader(options?.requestId),
+        },
         signal: AbortSignal.timeout(offrampTimeoutMs()),
       },
     )
