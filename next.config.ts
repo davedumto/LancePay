@@ -1,5 +1,13 @@
 import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs";
+import bundleAnalyzer from "@next/bundle-analyzer";
+
+// Bundle analyzer is opt-in: `ANALYZE=true npm run analyze` (or
+// `npm run analyze`) opens the interactive treemap report. Regular
+// `next build` is unaffected. See docs/BUNDLE_BUDGET.md.
+const withBundleAnalyzer = bundleAnalyzer({
+  enabled: process.env.ANALYZE === "true",
+});
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -15,3 +23,4 @@ export default withSentryConfig(nextConfig, {
   authToken: process.env.SENTRY_AUTH_TOKEN,
   silent: !process.env.CI,
 });
+export default withBundleAnalyzer(nextConfig);

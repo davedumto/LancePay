@@ -9,6 +9,10 @@ The Fee Quote API provides real-time transparency for cross-border payment costs
 GET /api/routes-d/utils/fee-quote?amount={usd_amount}
 ```
 
+Requires a Bearer token (same auth as the rest of the `routes-d` surface).
+The handler lives at `app/api/routes-d/utils/fee-quote/route.ts` and all fee
+math delegates to `quoteFees()` in `lib/fees.ts`.
+
 ## Implementation Details
 
 ### Flow Diagram
@@ -104,12 +108,12 @@ NGN (Bank Account)
 
 **Basic Quote:**
 ```bash
-curl "http://localhost:3000/api/routes-d/utils/fee-quote?amount=100"
+curl -H "Authorization: Bearer <token>" "http://localhost:3000/api/routes-d/utils/fee-quote?amount=100"
 ```
 
 **Large Amount:**
 ```bash
-curl "http://localhost:3000/api/routes-d/utils/fee-quote?amount=10000"
+curl -H "Authorization: Bearer <token>" "http://localhost:3000/api/routes-d/utils/fee-quote?amount=10000"
 ```
 
 ### Example Responses
@@ -230,7 +234,9 @@ Test 2: $10,000 USD
 ### Display Example
 
 ```typescript
-const response = await fetch(`/api/routes-d/utils/fee-quote?amount=${amount}`);
+const response = await fetch(`/api/routes-d/utils/fee-quote?amount=${amount}`, {
+  headers: { Authorization: `Bearer ${token}` },
+});
 const quote = await response.json();
 
 // Display to user:
@@ -285,20 +291,16 @@ The API includes robust error handling:
 
 ### Updating Fee Percentages
 
-To update fee rates, modify the `FEE_CONFIG` object in [route.ts](../app/api/routes-d/utils/fee-quote/route.ts):
+Fee constants live in exactly one place: [`lib/fees.config.json`](../lib/fees.config.json),
+surfaced through `PROVIDER_FEES` and `quoteFees()` in [`lib/fees.ts`](../lib/fees.ts).
+The worked example above is generated from `quoteFees()` and pinned by
+`lib/fees.test.ts` — update the JSON, then update the documented example
+numbers in the same PR. `scripts/test-fee-quote.js` reads the same JSON, so
+simulation output can never drift from the quote function.
 
-```typescript
-const FEE_CONFIG = {
-  onRamp: {
-    percentageFee: 0.035, // Update this
-    fixedFee: 0.50,       // and/or this
-  },
-  offRamp: {
-    percentageFee: 0.015, // Update this
-    fixedFee: 0.25,       // and/or this
-  },
-};
-```
+Note these are **provider** fees (MoonPay/Transak on-ramp, Yellow Card
+off-ramp, Stellar network). LancePay's own platform margin is a separate
+number used only by internal P&L reporting — see [`docs/FEES.md`](FEES.md).
 
 ### Updating Cache Duration
 

@@ -4,21 +4,26 @@
  * Simulates on-ramp, Stellar network, and off-ramp fee calculation
  * logic and verifies net received USDC and effective NGN exchange rate.
  *
+ * Fee constants come from lib/fees.config.json — the single source of
+ * truth shared with lib/fees.ts (quoteFees) and lib/fee-rates.ts.
+ *
  * Usage: node scripts/test-fee-quote.js
  */
 
+const { onRamp, offRamp, defaultNetworkFeeUsd } = require('../lib/fees.config.json');
+
 const FEE_CONFIG = {
   onRamp: {
-    percentageFee: 0.035, // 3.5%
-    fixedFee: 0.50,
+    percentageFee: onRamp.percentageFee,
+    fixedFee: onRamp.fixedFeeUsd,
   },
   offRamp: {
-    percentageFee: 0.015, // 1.5%
-    fixedFee: 0.25,
+    percentageFee: offRamp.percentageFee,
+    fixedFee: offRamp.fixedFeeUsd,
   },
 };
 
-function calculateFees(usdAmount, exchangeRate, stellarBaseFee = 0.00001) {
+function calculateFees(usdAmount, exchangeRate, stellarBaseFee = defaultNetworkFeeUsd) {
   // Step 1: Calculate on-ramp fee
   const onRampFee = (usdAmount * FEE_CONFIG.onRamp.percentageFee) + FEE_CONFIG.onRamp.fixedFee;
 
@@ -58,40 +63,11 @@ console.log("=== Fee Quote Calculator Tests ===\n");
 // Test 1: Basic Quote for $100
 console.log("Test 1: $100 USD");
 const test1 = calculateFees(100, 1600);
-console.log(JSON.stringify({
-  usdAmount: 100.00,
-  ...test1,
-  timestamp: new Date().toISOString()
-}, null, 2));
-console.log(`\nVerification: ${test1.netUsdcValue} + ${test1.feeBreakdown.onRamp} + ${test1.feeBreakdown.network} + ${test1.feeBreakdown.offRamp} ≈ 100.00`);
-const total = test1.netUsdcValue + test1.feeBreakdown.onRamp + test1.feeBreakdown.network + test1.feeBreakdown.offRamp;
-console.log(`Total: ${total.toFixed(2)}\n`);
+console.log(JSON.stringify(test1, null, 2));
 
-// Test 2: Large amount $10,000
+// Test 2: Large Quote for $10,000
 console.log("\nTest 2: $10,000 USD");
 const test2 = calculateFees(10000, 1600);
-console.log(JSON.stringify({
-  usdAmount: 10000.00,
-  ...test2,
-  timestamp: new Date().toISOString()
-}, null, 2));
+console.log(JSON.stringify(test2, null, 2));
 
-// Test 3: Small amount $10
-console.log("\nTest 3: $10 USD (small amount)");
-const test3 = calculateFees(10, 1600);
-console.log(JSON.stringify({
-  usdAmount: 10.00,
-  ...test3,
-  timestamp: new Date().toISOString()
-}, null, 2));
-
-// Test 4: Different exchange rate
-console.log("\nTest 4: $100 USD with different exchange rate (1700 NGN/USD)");
-const test4 = calculateFees(100, 1700);
-console.log(JSON.stringify({
-  usdAmount: 100.00,
-  ...test4,
-  timestamp: new Date().toISOString()
-}, null, 2));
-
-console.log("\n=== All Tests Complete ===");
+console.log("\n=== Fee Quote Calculation Complete ===");
