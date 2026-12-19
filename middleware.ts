@@ -12,6 +12,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRequestRateLimit, rateLimitExceededBody, rateLimitHeaders } from '@/lib/rate-limit';
+import { resolveRequestId } from '@/lib/request-id';
 
 const PRIVY_AUTH_ORIGINS = [
   'https://auth.privy.io',
@@ -114,6 +115,9 @@ function applyRateLimitHeaders(
 export function middleware(request: NextRequest) {
   const isApiRoute = request.nextUrl.pathname.startsWith('/api');
   const rateLimit = checkRequestRateLimit(request);
+  const requestId = resolveRequestId(request.headers.get('x-request-id'));
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('x-request-id', requestId);
 
   if (rateLimit && !rateLimit.allowed) {
     const retryAfterSeconds = Math.max(
@@ -129,6 +133,7 @@ export function middleware(request: NextRequest) {
       }
     );
     blocked.headers.set('Retry-After', String(retryAfterSeconds));
+    blocked.headers.set('x-request-id', requestId);
     applyRateLimitHeaders(blocked, rateLimit);
 
     if (isApiRoute) {
@@ -141,7 +146,10 @@ export function middleware(request: NextRequest) {
   }
 
   if (isApiRoute) {
-    const response = NextResponse.next();
+    const response = NextResponse.next({
+      request: { headers: requestHeaders },
+    });
+    response.headers.set('x-request-id', requestId);
     if (rateLimit) {
       applyRateLimitHeaders(response, rateLimit);
     }
@@ -150,7 +158,6 @@ export function middleware(request: NextRequest) {
   }
 
   const nonce = crypto.randomUUID();
-  const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
 
   const response = NextResponse.next({
@@ -164,6 +171,7 @@ export function middleware(request: NextRequest) {
     }
   }
   applyPageSecurityHeaders(response, nonce);
+  response.headers.set('x-request-id', requestId);
 
   return response;
 }

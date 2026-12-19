@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server'
-import crypto from 'crypto'
 import { logger } from '@/lib/logger'
 import { apiError, API_ERROR_CODES } from '@/lib/api-error'
 
@@ -347,12 +346,27 @@ export function computeSpecHash(spec: Record<string, unknown>): string {
   const json = JSON.stringify(spec)
   return crypto.createHash('sha256').update(json, 'utf8').digest('hex')
 }
+import {
+  buildOpenApiSpec,
+  computeSpecHash,
+  PUBLIC_API_ROUTES,
+} from '@/lib/openapi'
+
+// Backwards-compatible alias: the public route table is now declared as
+// PublicRoute[] (path -> operations[]) in lib/openapi.ts.
+export const CANONICAL_PUBLIC_ROUTES = PUBLIC_API_ROUTES.flatMap((route) =>
+  route.operations.map((op) => ({ path: route.path, ...op })),
+)
+
+export { buildOpenApiSpec, computeSpecHash }
 
 /**
  * GET /api/openapi.json
  *
- * Serves canonical OpenAPI 3.1 specification derived dynamically from route metadata.
- * - Composes spec from handler route metadata to prevent drift.
+ * Serves the canonical OpenAPI 3.1 specification. Request bodies are
+ * generated from the zod schemas in lib/validations.ts via
+ * @asteasolutions/zod-to-openapi; error responses use the canonical
+ * { error: { code, message, details? } } envelope.
  * - Supports ?version= query parameter to request prior API specs.
  * - Sets cache headers and ETag tied to build-time spec hash.
  */

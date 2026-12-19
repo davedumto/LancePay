@@ -20,6 +20,7 @@ import { initiateOfframp } from "@/lib/offramp";
 import { debitDelegatedUSDC, getAccountBalance } from "@/lib/stellar";
 import { reserveWithdrawalInTransaction } from "@/lib/withdrawal-ledger";
 import { parsePositiveMoney } from "@/lib/money";
+import { killSwitchGuard, KILL_SWITCH_KEYS } from "@/lib/kill-switch";
 
 // Idempotency cache: a duplicate submission with the same key is a no-op.
 // The primary guard is the `idempotencyKey` unique column on Transaction
@@ -118,6 +119,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const requestId = request.headers.get("x-request-id");
   const authHeader = request.headers.get("authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return apiError(401, API_ERROR_CODES.UNAUTHORIZED, "Unauthorized");
@@ -135,6 +137,9 @@ export async function POST(request: NextRequest) {
   if (!user) {
     return apiError(404, API_ERROR_CODES.NOT_FOUND, "User not found");
   }
+
+  const killSwitch = await killSwitchGuard(KILL_SWITCH_KEYS.withdrawals);
+  if (killSwitch) return killSwitch;
 
   let body: any = {};
   try {
@@ -372,13 +377,12 @@ export async function POST(request: NextRequest) {
           bankCode: bankAccount.bankCode,
           accountName: bankAccount.accountName,
         },
-      });
+      }, { requestId: requestId ?? undefined });
     } catch (error: any) {
-      logError(error, { context: "Off-ramp initiation failed:" });
-      return apiError(
-        500,
-        API_ERROR_CODES.INTERNAL_ERROR,
-        error.message || "Withdrawal provider error",
+      logError(error, { context: "Off-ramp initiation failed:", requestId });
+      return NextResponse.json(
+        { error: error.message || "Withdrawal provider error" },
+        { status: 500 },
       );
     }
 

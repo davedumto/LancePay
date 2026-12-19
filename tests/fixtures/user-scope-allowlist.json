@@ -1,0 +1,1241 @@
+[
+  {
+    "file": "app/api/admin/refunds/override/route.ts",
+    "line": 92,
+    "model": "invoice",
+    "method": "findUnique",
+    "reason": "admin route: cross-user access is the feature"
+  },
+  {
+    "file": "app/api/api-keys/[id]/rotate/route.ts",
+    "line": 89,
+    "model": "apiKey",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/api-keys/[id]/route.ts",
+    "line": 85,
+    "model": "apiKey",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/auto-swap-rules/execute/route.ts",
+    "line": 42,
+    "model": "transaction",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/auto-swap-rules/execute/route.ts",
+    "line": 96,
+    "model": "transaction",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/auto-swap-rules/route.ts",
+    "line": 57,
+    "model": "bankAccount",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/bank-feed-syncs/[bankAccountId]/trigger/route.ts",
+    "line": 21,
+    "model": "bankAccount",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/bulk-invoice-jobs/[id]/cancel/route.ts",
+    "line": 48,
+    "model": "bulkInvoiceJob",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/bulk-invoice-jobs/[id]/retry-failed/route.ts",
+    "line": 167,
+    "model": "bulkInvoiceJob",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/bulk-invoice-jobs/[id]/retry-failed/route.ts",
+    "line": 175,
+    "model": "bulkInvoiceJob",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/bulk-invoice-jobs/route.ts",
+    "line": 199,
+    "model": "bulkInvoiceJob",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/contacts/route.ts",
+    "line": 59,
+    "model": "contact",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/contacts/route.ts",
+    "line": 66,
+    "model": "contact",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/contacts/route.ts",
+    "line": 148,
+    "model": "contact",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/credit-notes/[id]/apply/route.ts",
+    "line": 262,
+    "model": "invoice",
+    "method": "findUniqueOrThrow",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/credit-notes/[id]/apply/route.ts",
+    "line": 267,
+    "model": "invoice",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/cron/cancel-overdue-invoices/route.ts",
+    "line": 19,
+    "model": "invoice",
+    "method": "findMany",
+    "reason": "cron job: system context, no user session"
+  },
+  {
+    "file": "app/api/cron/cancel-overdue-invoices/route.ts",
+    "line": 43,
+    "model": "invoice",
+    "method": "update",
+    "reason": "cron job: system context, no user session"
+  },
+  {
+    "file": "app/api/cron/process-webhook-retries/route.ts",
+    "line": 40,
+    "model": "webhookDelivery",
+    "method": "findMany",
+    "reason": "cron job: system context, no user session"
+  },
+  {
+    "file": "app/api/cron/process-webhook-retries/route.ts",
+    "line": 62,
+    "model": "webhookDelivery",
+    "method": "updateMany",
+    "reason": "cron job: system context, no user session"
+  },
+  {
+    "file": "app/api/cron/process-webhook-retries/route.ts",
+    "line": 100,
+    "model": "webhookDelivery",
+    "method": "update",
+    "reason": "cron job: system context, no user session"
+  },
+  {
+    "file": "app/api/cron/process-webhook-retries/route.ts",
+    "line": 116,
+    "model": "userWebhook",
+    "method": "update",
+    "reason": "cron job: system context, no user session"
+  },
+  {
+    "file": "app/api/expenses/[id]/match-reimbursement/route.ts",
+    "line": 88,
+    "model": "invoiceLineItem",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/expenses/[id]/match-reimbursement/route.ts",
+    "line": 113,
+    "model": "invoice",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/allocations/rebalance/route.ts",
+    "line": 94,
+    "model": "invoiceLineItem",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/allocations/rebalance/route.ts",
+    "line": 103,
+    "model": "invoiceCollaborator",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/allocations/rebalance/route.ts",
+    "line": 139,
+    "model": "invoiceCollaborator",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/allocations/rebalance/route.ts",
+    "line": 146,
+    "model": "invoice",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/attachments/route.ts",
+    "line": 72,
+    "model": "invoiceAttachment",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/attachments/route.ts",
+    "line": 87,
+    "model": "invoiceAttachment",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/attachments/route.ts",
+    "line": 228,
+    "model": "invoiceAttachment",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/attachments/route.ts",
+    "line": 241,
+    "model": "invoiceAttachment",
+    "method": "delete",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/fx-lock-status/route.ts",
+    "line": 44,
+    "model": "invoiceFxLock",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/lock-fx-rate/route.ts",
+    "line": 136,
+    "model": "invoiceFxLock",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/payment-plans/route.ts",
+    "line": 84,
+    "model": "paymentPlan",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/payment-plans/route.ts",
+    "line": 149,
+    "model": "paymentPlan",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/public-link/route.ts",
+    "line": 60,
+    "model": "invoicePublicLink",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/route.ts",
+    "line": 83,
+    "model": "invoice",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/tags/route.ts",
+    "line": 56,
+    "model": "invoiceTag",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/tags/route.ts",
+    "line": 209,
+    "model": "invoiceTag",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/invoices/[id]/tags/route.ts",
+    "line": 223,
+    "model": "invoiceTag",
+    "method": "delete",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/manual-payments/route.ts",
+    "line": 32,
+    "model": "manualPayment",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/manual-payments/route.ts",
+    "line": 119,
+    "model": "manualPayment",
+    "method": "aggregate",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/manual-payments/unreconciled/route.ts",
+    "line": 45,
+    "model": "manualPayment",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/manual-payments/unreconciled/route.ts",
+    "line": 46,
+    "model": "manualPayment",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/pay/[invoiceId]/route.ts",
+    "line": 11,
+    "model": "invoice",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payment-advances/[id]/disburse/route.ts",
+    "line": 67,
+    "model": "paymentAdvance",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payment-advances/[id]/disburse/route.ts",
+    "line": 75,
+    "model": "paymentAdvance",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payment-advances/[id]/repay/route.ts",
+    "line": 74,
+    "model": "paymentAdvance",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payment-advances/eligibility/route.ts",
+    "line": 33,
+    "model": "invoice",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payment-advances/route.ts",
+    "line": 43,
+    "model": "paymentAdvance",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payment-advances/route.ts",
+    "line": 44,
+    "model": "paymentAdvance",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payment-advances/route.ts",
+    "line": 112,
+    "model": "paymentAdvance",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payment-plans/[id]/installments/[installmentId]/mark-paid/route.ts",
+    "line": 30,
+    "model": "paymentPlanInstallment",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payment-plans/[id]/installments/[installmentId]/mark-paid/route.ts",
+    "line": 44,
+    "model": "paymentPlanInstallment",
+    "method": "updateMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payment-plans/[id]/installments/[installmentId]/mark-paid/route.ts",
+    "line": 50,
+    "model": "paymentPlanInstallment",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/cancel/route.ts",
+    "line": 73,
+    "model": "payoutItem",
+    "method": "updateMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/execute/route.ts",
+    "line": 70,
+    "model": "payoutItem",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/execute/route.ts",
+    "line": 112,
+    "model": "payoutItem",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/execute/route.ts",
+    "line": 130,
+    "model": "payoutItem",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/execute/route.ts",
+    "line": 146,
+    "model": "payoutItem",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/execute/route.ts",
+    "line": 162,
+    "model": "payoutItem",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/execute/route.ts",
+    "line": 173,
+    "model": "payoutBatch",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/items/[itemId]/retry/route.ts",
+    "line": 64,
+    "model": "payoutItem",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/items/[itemId]/retry/route.ts",
+    "line": 86,
+    "model": "payoutItem",
+    "method": "updateMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/items/[itemId]/retry/route.ts",
+    "line": 99,
+    "model": "payoutItem",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/items/[itemId]/retry/route.ts",
+    "line": 116,
+    "model": "payoutItem",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/items/[itemId]/retry/route.ts",
+    "line": 123,
+    "model": "payoutBatch",
+    "method": "updateMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/items/[itemId]/retry/route.ts",
+    "line": 129,
+    "model": "payoutBatch",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/items/[itemId]/retry/route.ts",
+    "line": 135,
+    "model": "payoutItem",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/items/[itemId]/retry/route.ts",
+    "line": 138,
+    "model": "payoutBatch",
+    "method": "findUniqueOrThrow",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/items/[itemId]/retry/route.ts",
+    "line": 147,
+    "model": "payoutBatch",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/items/[itemId]/route.ts",
+    "line": 50,
+    "model": "payoutBatch",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/items/[itemId]/route.ts",
+    "line": 66,
+    "model": "payoutItem",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/items/route.ts",
+    "line": 44,
+    "model": "payoutItem",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/[id]/reconciliation/route.ts",
+    "line": 46,
+    "model": "payoutItem",
+    "method": "groupBy",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/summary/route.ts",
+    "line": 56,
+    "model": "payoutBatch",
+    "method": "groupBy",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/payout-batches/summary/route.ts",
+    "line": 61,
+    "model": "payoutItem",
+    "method": "groupBy",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/push-subscriptions/route.ts",
+    "line": 84,
+    "model": "pushSubscription",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/clients/[id]/portal/invoices/route.ts",
+    "line": 27,
+    "model": "invoice",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/clients/[id]/portal/statements/route.ts",
+    "line": 51,
+    "model": "invoice",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/contacts/[id]/route.ts",
+    "line": 148,
+    "model": "contact",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/disputes/[id]/resolve/route.ts",
+    "line": 178,
+    "model": "invoice",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoice-number-sequences/reserve/route.ts",
+    "line": 80,
+    "model": "invoice",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/apply-retainer/route.ts",
+    "line": 122,
+    "model": "invoice",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/attachments/[fileId]/route.ts",
+    "line": 46,
+    "model": "invoiceAttachment",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/attachments/[fileId]/route.ts",
+    "line": 54,
+    "model": "invoiceAttachment",
+    "method": "delete",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/attachments/route.ts",
+    "line": 78,
+    "model": "invoiceAttachment",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/attachments/route.ts",
+    "line": 93,
+    "model": "invoiceAttachment",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/collaborators/[collaboratorId]/route.ts",
+    "line": 113,
+    "model": "invoiceCollaborator",
+    "method": "updateMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/collaborators/[collaboratorId]/route.ts",
+    "line": 119,
+    "model": "invoiceCollaborator",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/collaborators/[collaboratorId]/route.ts",
+    "line": 135,
+    "model": "invoiceCollaborator",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/collaborators/route.ts",
+    "line": 44,
+    "model": "invoiceCollaborator",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/collaborators/route.ts",
+    "line": 152,
+    "model": "invoiceCollaborator",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/comments/route.ts",
+    "line": 74,
+    "model": "invoiceMessage",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/comments/route.ts",
+    "line": 89,
+    "model": "invoiceMessage",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/deliveries/route.ts",
+    "line": 22,
+    "model": "paymentReminder",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/due-date/route.ts",
+    "line": 24,
+    "model": "invoice",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/due-date/route.ts",
+    "line": 74,
+    "model": "invoice",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/duplicate/route.ts",
+    "line": 22,
+    "model": "invoice",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/line-items/[itemId]/route.ts",
+    "line": 30,
+    "model": "invoiceLineItem",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/line-items/[itemId]/route.ts",
+    "line": 129,
+    "model": "invoiceLineItem",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/line-items/[itemId]/route.ts",
+    "line": 194,
+    "model": "invoiceLineItem",
+    "method": "delete",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/line-items/route.ts",
+    "line": 91,
+    "model": "invoiceLineItem",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/mentions/route.ts",
+    "line": 26,
+    "model": "invoiceMessage",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/notes/route.ts",
+    "line": 61,
+    "model": "invoiceMessage",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/partial-payment/route.ts",
+    "line": 38,
+    "model": "invoice",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/partial-payment/route.ts",
+    "line": 51,
+    "model": "invoice",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/public-link/route.ts",
+    "line": 90,
+    "model": "invoicePublicLink",
+    "method": "updateMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/reminders/route.ts",
+    "line": 26,
+    "model": "paymentReminder",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/reminders/send/route.ts",
+    "line": 54,
+    "model": "paymentReminder",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/schedule/route.ts",
+    "line": 92,
+    "model": "paymentPlan",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/schedule/route.ts",
+    "line": 166,
+    "model": "paymentPlan",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/tip/route.ts",
+    "line": 39,
+    "model": "invoice",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/void/route.ts",
+    "line": 84,
+    "model": "invoice",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/invoices/[id]/write-off/route.ts",
+    "line": 82,
+    "model": "invoice",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/payment-plans/[id]/route.ts",
+    "line": 32,
+    "model": "paymentPlan",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/payment-plans/route.ts",
+    "line": 84,
+    "model": "paymentPlan",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/payment-plans/route.ts",
+    "line": 85,
+    "model": "paymentPlan",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/payment-plans/route.ts",
+    "line": 186,
+    "model": "paymentPlan",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/quotes/route.ts",
+    "line": 45,
+    "model": "invoice",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/quotes/route.ts",
+    "line": 46,
+    "model": "invoice",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/subscriptions/[id]/cancel/route.ts",
+    "line": 62,
+    "model": "subscription",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/subscriptions/[id]/pause/route.ts",
+    "line": 62,
+    "model": "subscription",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/subscriptions/[id]/route.ts",
+    "line": 54,
+    "model": "subscription",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/subscriptions/route.ts",
+    "line": 132,
+    "model": "subscription",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-b/subscriptions/route.ts",
+    "line": 133,
+    "model": "subscription",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/address-book/merge/route.ts",
+    "line": 72,
+    "model": "contact",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/admin/chargebacks/manual/route.ts",
+    "line": 47,
+    "model": "invoice",
+    "method": "findUnique",
+    "reason": "admin route: cross-user access is the feature"
+  },
+  {
+    "file": "app/api/routes-d/admin/refunds/override/route.ts",
+    "line": 38,
+    "model": "invoice",
+    "method": "findUnique",
+    "reason": "admin route: cross-user access is the feature"
+  },
+  {
+    "file": "app/api/routes-d/admin/webhooks/debugger/route.ts",
+    "line": 26,
+    "model": "webhookDelivery",
+    "method": "findMany",
+    "reason": "admin route: cross-user access is the feature"
+  },
+  {
+    "file": "app/api/routes-d/admin/webhooks/replay-batch/route.ts",
+    "line": 59,
+    "model": "webhookDelivery",
+    "method": "update",
+    "reason": "admin route: cross-user access is the feature"
+  },
+  {
+    "file": "app/api/routes-d/api-keys/[id]/route.ts",
+    "line": 88,
+    "model": "apiKey",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/bank-feeds/refresh/route.ts",
+    "line": 23,
+    "model": "bankAccount",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/currencies/conversion-audit/route.ts",
+    "line": 49,
+    "model": "transaction",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/currencies/conversion-history/route.ts",
+    "line": 41,
+    "model": "transaction",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/integrations/circle/deposit-callback/route.ts",
+    "line": 68,
+    "model": "transaction",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/integrations/webhooks/inbound/[id]/rotate-secret/route.ts",
+    "line": 18,
+    "model": "userWebhook",
+    "method": "findUnique",
+    "reason": "webhook ingress: request is authenticated by provider signature, not a user session"
+  },
+  {
+    "file": "app/api/routes-d/integrations/webhooks/inbound/[id]/rotate-secret/route.ts",
+    "line": 26,
+    "model": "userWebhook",
+    "method": "update",
+    "reason": "webhook ingress: request is authenticated by provider signature, not a user session"
+  },
+  {
+    "file": "app/api/routes-d/integrations/zapier/trigger/route.ts",
+    "line": 89,
+    "model": "userWebhook",
+    "method": "updateMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/ledger/export/route.ts",
+    "line": 162,
+    "model": "transaction",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/metrics/prometheus/route.ts",
+    "line": 24,
+    "model": "transaction",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/onchain/confirmations/[txid]/route.ts",
+    "line": 47,
+    "model": "transaction",
+    "method": "findFirst",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/onchain/settlements/route.ts",
+    "line": 49,
+    "model": "transaction",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/transactions/[id]/tags/route.ts",
+    "line": 30,
+    "model": "transaction",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/transactions/[id]/tags/route.ts",
+    "line": 69,
+    "model": "transaction",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/wallet/transactions/route.ts",
+    "line": 87,
+    "model": "transaction",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/wallet/transactions/route.ts",
+    "line": 103,
+    "model": "transaction",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/routes-d/withdrawals/[id]/approve/route.ts",
+    "line": 46,
+    "model": "withdrawalTransaction",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/saved-filters/[id]/execute/route.ts",
+    "line": 70,
+    "model": "invoice",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/saved-filters/[id]/execute/route.ts",
+    "line": 71,
+    "model": "invoice",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/subscriptions/[id]/cancel/route.ts",
+    "line": 84,
+    "model": "subscription",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/subscriptions/route.ts",
+    "line": 64,
+    "model": "subscription",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/subscriptions/route.ts",
+    "line": 65,
+    "model": "subscription",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/team-members/[id]/route.ts",
+    "line": 91,
+    "model": "invoiceCollaborator",
+    "method": "updateMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/deliveries/route.ts",
+    "line": 40,
+    "model": "userWebhook",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/deliveries/route.ts",
+    "line": 65,
+    "model": "webhookDelivery",
+    "method": "count",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/deliveries/route.ts",
+    "line": 66,
+    "model": "webhookDelivery",
+    "method": "findMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/deliveries/verify-signature/route.ts",
+    "line": 52,
+    "model": "userWebhook",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/deliveries/verify-signature/route.ts",
+    "line": 60,
+    "model": "webhookDelivery",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/rotate-signing-secret/route.ts",
+    "line": 60,
+    "model": "userWebhook",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/rotate-signing-secret/route.ts",
+    "line": 73,
+    "model": "userWebhook",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/route.ts",
+    "line": 38,
+    "model": "userWebhook",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/route.ts",
+    "line": 149,
+    "model": "userWebhook",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/route.ts",
+    "line": 199,
+    "model": "userWebhook",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/route.ts",
+    "line": 210,
+    "model": "webhookDelivery",
+    "method": "deleteMany",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/route.ts",
+    "line": 211,
+    "model": "userWebhook",
+    "method": "delete",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/user-webhooks/[id]/test/route.ts",
+    "line": 42,
+    "model": "userWebhook",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/webhook-deliveries/[id]/replay/route.ts",
+    "line": 59,
+    "model": "webhookDelivery",
+    "method": "findUnique",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/webhook-deliveries/[id]/replay/route.ts",
+    "line": 144,
+    "model": "webhookDelivery",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/webhook-deliveries/[id]/replay/route.ts",
+    "line": 168,
+    "model": "userWebhook",
+    "method": "update",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/webhook-deliveries/stats/route.ts",
+    "line": 100,
+    "model": "webhookDelivery",
+    "method": "groupBy",
+    "reason": "pre-existing finding pending audit: verify ownership is enforced earlier in the handler"
+  },
+  {
+    "file": "app/api/webhooks/moonpay/route.ts",
+    "line": 62,
+    "model": "transaction",
+    "method": "findUnique",
+    "reason": "webhook ingress: request is authenticated by provider signature, not a user session"
+  },
+  {
+    "file": "app/api/webhooks/moonpay/route.ts",
+    "line": 74,
+    "model": "invoice",
+    "method": "findUnique",
+    "reason": "webhook ingress: request is authenticated by provider signature, not a user session"
+  },
+  {
+    "file": "app/api/webhooks/moonpay/route.ts",
+    "line": 140,
+    "model": "invoice",
+    "method": "updateMany",
+    "reason": "webhook ingress: request is authenticated by provider signature, not a user session"
+  },
+  {
+    "file": "app/api/webhooks/offramp/route.ts",
+    "line": 56,
+    "model": "withdrawalTransaction",
+    "method": "findFirst",
+    "reason": "webhook ingress: request is authenticated by provider signature, not a user session"
+  },
+  {
+    "file": "app/api/webhooks/offramp/route.ts",
+    "line": 95,
+    "model": "withdrawalTransaction",
+    "method": "update",
+    "reason": "webhook ingress: request is authenticated by provider signature, not a user session"
+  }
+]
