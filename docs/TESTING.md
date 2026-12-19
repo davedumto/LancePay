@@ -24,6 +24,46 @@ npx vitest run --project node
 npx vitest run --project jsdom
 ```
 
+## Test File Layout (colocated convention)
+
+Route handler tests are **colocated** with the code they exercise:
+
+```
+app/api/withdrawals/route.ts
+app/api/withdrawals/route.test.ts          # primary suite
+app/api/withdrawals/get-pagination.test.ts # additional focused suites
+app/api/withdrawals/withdrawals.test.ts    # migrated legacy suite
+```
+
+Rules:
+
+- Every `app/api/**/route.ts` should have at least one `*.test.ts` file in
+  the same directory. Name the primary suite `route.test.ts`; additional
+  focused suites use descriptive names (`<topic>.test.ts`).
+- Do **not** add new route tests to the flat `tests/` directory. The legacy
+  `tests/api.*.test.ts` / `tests/api.routes-*.test.ts` dotted names are being
+  migrated; new tests must follow the colocated convention.
+- Tests that do not exercise a route handler (lib units, component source
+  guards, cross-cutting `*.contract.test.ts` suites) may live in `tests/`,
+  `lib/`, or next to the component they cover.
+- Dynamic segments are literal directories: `app/api/invoices/[id]/route.ts`.
+
+### Layout checker
+
+`scripts/check-test-layout.mjs` reports routes without a colocated test,
+flat `tests/` files that import a route handler, and tests referencing
+routes that no longer exist:
+
+```bash
+node scripts/check-test-layout.mjs          # human-readable report
+node scripts/check-test-layout.mjs --json   # machine-readable report
+```
+
+CI runs `node scripts/check-test-layout.mjs --check-new` on every PR, which
+fails if the diff adds a flat `tests/` file that imports an `app/api` route
+handler — i.e. it enforces the convention for **new** tests while the legacy
+flat suites are migrated incrementally (money-moving routes first).
+
 ## Postgres Integration Tests (`vitest.integration.config.ts`)
 
 Tests under `tests/integration/**/*.test.ts` exercise real Prisma queries, unique constraints, and transactions (such as withdrawal ledger reservation, `idempotencyKey` enforcement, and MoonPay conditional invoice settlement) against a real PostgreSQL instance.
