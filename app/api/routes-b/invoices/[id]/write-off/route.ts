@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { extractRequestMetadata, logAuditEvent } from '@/lib/audit'
 import { logger } from '@/lib/logger'
+import { assertInvoiceTransition } from '@/lib/invoice-status'
 
 const WRITTEN_OFF_STATUS = 'bad_debt'
 const WRITE_OFF_BLOCKED_STATUSES = new Set(['paid', 'cancelled'])
@@ -79,6 +80,7 @@ export async function POST(
       return NextResponse.json({ invoice })
     }
 
+    assertInvoiceTransition(invoice.status, 'bad_debt', 'POST /api/routes-b/invoices/[id]/write-off')
     const updatedInvoice = await prisma.invoice.update({
       where: { id },
       data: { status: WRITTEN_OFF_STATUS },

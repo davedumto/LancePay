@@ -1,38 +1,30 @@
-# Architecture
+# LancePay Architecture
 
-LancePay is a Next.js fintech app: Privy-backed auth and embedded wallets,
-USDC balances on Stellar, NGN payouts through an off-ramp provider, and
-Postgres (Neon) for all application state.
+High-level map of the codebase. Module-level implementation guides live in
+[`docs/modules/`](modules/README.md); operational concerns in
+[`docs/DEVOPS.md`](DEVOPS.md).
 
-## Major components
+## Layout
 
-- **`app/`** — Next.js App Router. `app/api/` holds the REST surface plus the
-  `routes-b`/`routes-d` compatibility namespaces (see `docs/MODULES.md`).
-- **`lib/`** — domain logic: `stellar.ts` (chain ops), `auth.ts` (Privy token
-  verification), `db.ts`/`db-url.ts` (Neon pooled connections),
-  `withdrawal-ledger.ts`/`withdrawal-limits.ts`/`delegated-signer.ts`
-  (money path), `idempotency.ts`, `invoice-status.ts`.
-- **`prisma/`** — schema and migrations.
-- **`contracts/`** — smart contracts (badge/escrow assets).
-- **`docs/`** — operational and design documentation.
+- `app/` — Next.js App Router. `app/api/**` route handlers grouped by surface:
+  - `app/api/*` — core product API (invoices, withdrawals, transactions, pay)
+  - `app/api/routes-b/**`, `app/api/routes-d/**` — extended/admin API surfaces
+  - `app/api/webhooks/**`, `app/api/cron/**` — inbound provider callbacks and scheduled jobs
+- `lib/` — shared server code: `db.ts` (Prisma), `auth.ts`, `stellar.ts`,
+  domain helpers (`withdrawal-ledger.ts`, `withdrawal-state-machine.ts`, …)
+- `components/` — React UI; `app/pay/[invoiceId]` is the public payment page
+- `contracts/` — Soroban (Rust) smart contracts, e.g. `crates/milestone-escrow`
+- `prisma/schema.prisma` — database schema
+- `docs/` — this documentation set
 
-## Architecture Decision Records
+## Cross-cutting flows
 
-Significant decisions — and the context behind them — are recorded in
-[`docs/adr/`](adr/README.md):
-
-- [ADR-0001](adr/0001-privy-auth.md) — Privy for auth and embedded wallets
-- [ADR-0002](adr/0002-stellar-usdc-settlement.md) — USDC on Stellar settlement
-- [ADR-0003](adr/0003-application-level-multisig.md) — app-level multisig for
-  collective wallets
-- [ADR-0004](adr/0004-neon-pooled-connections.md) — Neon pooled connections
-
-## Related documents
-
-- [MODULES.md](MODULES.md) — module map and API namespace policy
-- [DEVOPS.md](DEVOPS.md) — environments, infra, deployment, DR overview
-- [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md) — restore and key-loss procedures
-- [DELEGATED_SIGNER.md](DELEGATED_SIGNER.md) — withdrawal signer keys, limits,
-  rotation
-- [MULTISIG_COLLECTIVE_WALLETS.md](MULTISIG_COLLECTIVE_WALLETS.md) — collective
-  wallet API and data model
+- **Withdrawal lifecycle** — see
+  [`docs/WITHDRAWAL_STATE_MACHINE.md`](WITHDRAWAL_STATE_MACHINE.md) for the
+  `Transaction` / `WithdrawalTransaction` / `UserWithdrawalBalance` state
+  machine driven by `POST /api/withdrawals` and the offramp webhook.
+- **Fees** — provider vs platform fee constants and the P&L relationship are
+  documented in [`docs/FEE_QUOTE_API.md`](FEE_QUOTE_API.md) and
+  [`docs/FINANCE_PL_API.md`](FINANCE_PL_API.md).
+- **Webhooks** — inbound provider integrations are catalogued in
+  [`docs/WEBHOOKS_INBOUND.md`](WEBHOOKS_INBOUND.md).

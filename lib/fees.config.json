@@ -1,0 +1,13 @@
+{
+  "platformFeeRate": 0.005,
+  "withdrawalFeeRate": 0.005,
+  "onRamp": {
+    "percentageFee": 0.035,
+    "fixedFeeUsd": 0.5
+  },
+  "offRamp": {
+    "percentageFee": 0.015,
+    "fixedFeeUsd": 0.25
+  },
+  "defaultNetworkFeeUsd": 0.00001
+}

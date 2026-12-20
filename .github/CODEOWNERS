@@ -1,0 +1,44 @@
+# CODEOWNERS — LancePay
+#
+# Changes to the paths below require review from the listed owners once
+# "Require review from Code Owners" is enabled in branch protection for `main`
+# (see docs/DEVOPS.md → Branch protection & required reviews).
+
+# --- Money paths: anything that moves funds or settles value ---
+/app/api/withdrawals/            @davedumto
+/app/api/payout-batches/         @davedumto
+/app/api/collective-wallets/     @davedumto
+/app/api/webhooks/               @davedumto
+/app/api/routes-d/withdrawals/   @davedumto
+/lib/withdrawal-ledger.ts        @davedumto
+/lib/stellar.ts                  @davedumto
+/lib/stellar-fees.ts             @davedumto
+/lib/stellar-funding.ts          @davedumto
+/lib/offramp.ts                  @davedumto
+/lib/fees.ts                     @davedumto
+/lib/fee-rates.ts                @davedumto
+/lib/money.ts                    @davedumto
+/lib/kill-switch.ts              @davedumto
+/lib/pricing.ts                  @davedumto
+/lib/pricing-config.ts           @davedumto
+/lib/treasury.ts                 @davedumto
+
+# --- Auth, sessions, admin & authorization ---
+/lib/auth.ts                     @davedumto
+/lib/authorization.ts            @davedumto
+/lib/two-factor.ts               @davedumto
+/lib/account-deletion.ts         @davedumto
+/lib/account-anonymization.ts    @davedumto
+/middleware.ts                   @davedumto
+/app/api/admin/                  @davedumto
+/app/api/auth/                   @davedumto
+
+# --- Smart contracts ---
+/contracts/                      @davedumto
+
+# --- Database schema & migrations ---
+/prisma/schema.prisma            @davedumto
+/prisma/migrations/              @davedumto
+
+# --- Default owner for everything else ---
+*                                 @davedumto

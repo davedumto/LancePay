@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
@@ -20,25 +21,21 @@ type RouteContext = { params: Promise<{ id: string }> }
  * - 400: Bad Request (key is already revoked / inactive)
  * - 200: Success
  */
-export async function DELETE(
+export const DELETE = withApiErrors(async (
   request: NextRequest,
   { params }: RouteContext,
-) {
-  try {
+) => {
     const { id: keyId } = await params
 
     if (!keyId || !keyId.trim()) {
-      return NextResponse.json(
-        { error: 'API key ID is required' },
-        { status: 400 },
-      )
+      throw AppError.badRequest('API key ID is required')
     }
 
     // Authenticate the caller
     const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
     const claims = await verifyAuthToken(authToken || '')
     if (!claims) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      throw AppError.unauthorized()
     }
 
     const user = await prisma.user.findUnique({
@@ -47,7 +44,7 @@ export async function DELETE(
     })
 
     if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      throw AppError.notFound('User not found')
     }
 
     // Look up the API key
@@ -62,23 +59,17 @@ export async function DELETE(
     })
 
     if (!apiKey) {
-      return NextResponse.json({ error: 'API key not found' }, { status: 404 })
+      throw AppError.notFound('API key not found')
     }
 
     // Check ownership - only the owner may revoke their own key
     if (apiKey.userId !== user.id) {
-      return NextResponse.json(
-        { error: 'Forbidden: you do not own this API key' },
-        { status: 403 },
-      )
+      throw AppError.forbidden('Forbidden: you do not own this API key')
     }
 
     // Reject revocation of already inactive / revoked keys
     if (!apiKey.isActive) {
-      return NextResponse.json(
-        { error: 'API key is already revoked' },
-        { status: 400 },
-      )
+      throw AppError.badRequest('API key is already revoked')
     }
 
     // Update the key to inactive (soft delete)
@@ -103,11 +94,4 @@ export async function DELETE(
       message: 'API key revoked successfully',
       apiKey: updated,
     }, { status: 200 })
-  } catch (error) {
-    logger.error({ err: error }, 'DELETE /api/api-keys/[id] error')
-    return NextResponse.json(
-      { error: 'Failed to revoke API key' },
-      { status: 500 },
-    )
-  }
-}
+})

@@ -3,20 +3,21 @@ import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { createTaxRateSchema } from '@/lib/validations'
 import { rangesOverlap } from '@/lib/tax-rates'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 async function resolveUser(request: NextRequest) {
   const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
   const claims = await verifyAuthToken(authToken || '')
   if (!claims) {
-    return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
+    throw AppError.unauthorized()
   }
 
   const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
   if (!user) {
-    return { error: NextResponse.json({ error: 'User not found' }, { status: 404 }) }
+    throw AppError.notFound('User not found')
   }
 
-  return { user }
+  return user
 }
 
 function serializeRate(rate: {
@@ -45,10 +46,8 @@ function serializeRate(rate: {
   }
 }
 
-export async function GET(request: NextRequest) {
-  const resolved = await resolveUser(request)
-  if ('error' in resolved) return resolved.error
-  const { user } = resolved
+export const GET = withApiErrors(async (request: NextRequest) => {
+  const user = await resolveUser(request)
 
   const jurisdiction = new URL(request.url).searchParams.get('jurisdiction')
 
@@ -61,26 +60,22 @@ export async function GET(request: NextRequest) {
   })
 
   return NextResponse.json({ taxRates: rates.map(serializeRate) })
-}
+})
 
-export async function POST(request: NextRequest) {
-  const resolved = await resolveUser(request)
-  if ('error' in resolved) return resolved.error
-  const { user } = resolved
+export const POST = withApiErrors(async (request: NextRequest) => {
+  const user = await resolveUser(request)
 
   let body: unknown
   try {
     body = await request.json()
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    throw AppError.badRequest('Invalid JSON body')
   }
 
   const parsed = createTaxRateSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid request body', details: parsed.error.flatten().fieldErrors },
-      { status: 400 },
-    )
+    throw new AppError(400, 'VALIDATION_FAILED', 'Invalid request body',
+      parsed.error.flatten().fieldErrors as Record<string, unknown>)
   }
 
   const {
@@ -104,16 +99,10 @@ export async function POST(request: NextRequest) {
       where: { id: parentRateId, userId: user.id },
     })
     if (!parent) {
-      return NextResponse.json(
-        { error: 'Parent tax rate not found' },
-        { status: 400 },
-      )
+      throw AppError.badRequest('Parent tax rate not found')
     }
     if (parent.effectiveFrom.getTime() > newFrom.getTime()) {
-      return NextResponse.json(
-        { error: 'Parent tax rate must take effect on or before this rate' },
-        { status: 400 },
-      )
+      throw AppError.badRequest('Parent tax rate must take effect on or before this rate')
     }
   }
 
@@ -127,11 +116,8 @@ export async function POST(request: NextRequest) {
     rangesOverlap(newFrom, newTo, sibling.effectiveFrom, sibling.effectiveTo),
   )
   if (overlaps) {
-    return NextResponse.json(
-      {
-        error: 'An effective date range already exists for this jurisdiction and overlaps the requested range',
-      },
-      { status: 409 },
+    throw AppError.conflict(
+      'An effective date range already exists for this jurisdiction and overlaps the requested range',
     )
   }
 
@@ -150,4 +136,4 @@ export async function POST(request: NextRequest) {
   })
 
   return NextResponse.json(serializeRate(created), { status: 201 })
-}
+})

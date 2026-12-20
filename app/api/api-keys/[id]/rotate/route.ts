@@ -3,20 +3,21 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { generateToken, hashToken } from '@/lib/crypto'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 // Grace period: 24 hours (in milliseconds)
 const GRACE_PERIOD_MS = 24 * 60 * 60 * 1000
 
-export async function POST(
+export const POST = withApiErrors(async (
   request: NextRequest,
   { params }: any
-) {
+) => {
   const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
   const claims = await verifyAuthToken(authToken || '')
-  if (!claims) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!claims) throw AppError.unauthorized()
 
   const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
-  if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 })
+  if (!user) throw AppError.notFound('User not found')
 
   const keyId = (await params).id
 
@@ -33,23 +34,17 @@ export async function POST(
 
   // Key not found
   if (!oldApiKey) {
-    return NextResponse.json({ error: 'API key not found' }, { status: 404 })
+    throw AppError.notFound('API key not found')
   }
 
   // Check ownership - only the key's owner can rotate it
   if (oldApiKey.userId !== user.id) {
-    return NextResponse.json(
-      { error: 'Forbidden: you do not own this API key' },
-      { status: 403 }
-    )
+    throw AppError.forbidden('Forbidden: you do not own this API key')
   }
 
   // Reject rotation of already inactive keys
   if (!oldApiKey.isActive) {
-    return NextResponse.json(
-      { error: 'Cannot rotate an inactive or revoked API key' },
-      { status: 400 }
-    )
+    throw AppError.badRequest('Cannot rotate an inactive or revoked API key')
   }
 
   // Generate new raw API key and hash it
@@ -121,9 +116,6 @@ export async function POST(
       error: error instanceof Error ? error.message : 'Unknown error',
     }, 'API key rotation failed:')
 
-    return NextResponse.json(
-      { error: 'Failed to rotate API key. Please try again.' },
-      { status: 500 }
-    )
+    throw new AppError(500, 'INTERNAL_ERROR', 'Failed to rotate API key. Please try again.')
   }
-}
+})

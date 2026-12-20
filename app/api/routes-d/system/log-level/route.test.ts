@@ -25,13 +25,25 @@ vi.mock('@/lib/logger', async (importOriginal) => {
     }),
   }
 })
+// Reference example of the shared mock helpers — see docs/TESTING.md
+// "Mocking conventions".
+vi.mock('@/lib/db', async () => {
+  const { prismaMockModule } = await import('@/tests/helpers/prisma')
+  return prismaMockModule()
+})
+vi.mock('@/lib/auth', async () => {
+  const { authModuleMock } = await import('@/tests/helpers/auth')
+  return authModuleMock()
+})
+vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), info: vi.fn() } }))
 
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
+import { adminUser, regularUser, testClaims } from '@/tests/helpers/auth'
 
-const mockAdmin = { id: 'user-1', role: 'admin', email: 'admin@test.com' }
-const mockUser = { id: 'user-2', role: 'user', email: 'user@test.com' }
-const mockClaims = { userId: 'privy-1' }
+const mockAdmin = { ...adminUser }
+const mockUser = { ...regularUser }
+const mockClaims = testClaims()
 
 function makeRequest(body: unknown): NextRequest {
   return new NextRequest('http://localhost/api/routes-d/system/log-level', {

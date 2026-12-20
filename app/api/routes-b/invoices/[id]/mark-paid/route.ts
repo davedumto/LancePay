@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logAuditEvent, extractRequestMetadata } from '@/lib/audit'
 import { logger } from '@/lib/logger'
+import { assertInvoiceTransition } from '@/lib/invoice-status'
 
 export async function PATCH(
   request: NextRequest,
@@ -24,6 +25,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'Only pending invoices can be marked as paid' }, { status: 422 })
     }
 
+    assertInvoiceTransition(invoice.status, 'paid', 'PATCH /api/routes-b/invoices/[id]/mark-paid')
     const now = new Date()
     const result = await prisma.$transaction(async (tx) => {
       const update = await tx.invoice.updateMany({

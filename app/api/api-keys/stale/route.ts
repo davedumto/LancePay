@@ -3,20 +3,20 @@ import { NextRequest, NextResponse } from 'next/server'
 import { verifyAuthToken } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { isAdmin } from '@/lib/authorization'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 const DEFAULT_STALENESS_DAYS = 90
 
-export async function GET(request: NextRequest) {
-  try {
+export const GET = withApiErrors(async (request: NextRequest) => {
     // 1. Authenticate
     const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
     if (!authToken) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      throw AppError.unauthorized()
     }
 
     const claims = await verifyAuthToken(authToken)
     if (!claims) {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
+      throw AppError.unauthorized('Invalid token')
     }
 
     // 2. Get user by privy ID
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     })
 
     if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      throw AppError.notFound('User not found')
     }
 
     // 3. Parse and validate query parameters
@@ -39,10 +39,7 @@ export async function GET(request: NextRequest) {
       const parsed = Number(daysParam)
 
       if (!Number.isInteger(parsed) || parsed <= 0) {
-        return NextResponse.json(
-          { error: 'days parameter must be a positive integer' },
-          { status: 400 }
-        )
+        throw AppError.badRequest('days parameter must be a positive integer')
       }
 
       staleDays = parsed
@@ -80,11 +77,4 @@ export async function GET(request: NextRequest) {
     })
 
     return NextResponse.json({ apiKeys: staleKeys })
-  } catch (error) {
-    logError(error, { context: 'GET /api/api-keys/stale error:' })
-    return NextResponse.json(
-      { error: 'Failed to fetch stale API keys' },
-      { status: 500 }
-    )
-  }
-}
+})

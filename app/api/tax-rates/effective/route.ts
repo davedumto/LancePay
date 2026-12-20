@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { combineRates, resolveRateChain, type ChainNode } from '@/lib/tax-rates'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 /**
  * GET /api/tax-rates/effective?jurisdiction=US-CA&date=2026-01-15
@@ -10,34 +11,28 @@ import { combineRates, resolveRateChain, type ChainNode } from '@/lib/tax-rates'
  * (defaulting to now) and returns its effective combined percentage, resolving
  * any compound parent chain into a single figure.
  */
-export async function GET(request: NextRequest) {
+export const GET = withApiErrors(async (request: NextRequest) => {
   const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
   const claims = await verifyAuthToken(authToken || '')
   if (!claims) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    throw AppError.unauthorized()
   }
 
   const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
   if (!user) {
-    return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    throw AppError.notFound('User not found')
   }
 
   const searchParams = new URL(request.url).searchParams
   const jurisdiction = searchParams.get('jurisdiction')
   if (!jurisdiction) {
-    return NextResponse.json(
-      { error: 'jurisdiction query parameter is required' },
-      { status: 400 },
-    )
+    throw AppError.badRequest('jurisdiction query parameter is required')
   }
 
   const dateParam = searchParams.get('date')
   const asOf = dateParam ? new Date(dateParam) : new Date()
   if (isNaN(asOf.getTime())) {
-    return NextResponse.json(
-      { error: 'Invalid date query parameter' },
-      { status: 400 },
-    )
+    throw AppError.badRequest('Invalid date query parameter')
   }
 
   // Select the rate whose effective window contains the requested date, not
@@ -53,11 +48,8 @@ export async function GET(request: NextRequest) {
   })
 
   if (!rate) {
-    return NextResponse.json(
-      {
-        error: `No tax rate covers jurisdiction "${jurisdiction}" on ${asOf.toISOString().slice(0, 10)}`,
-      },
-      { status: 404 },
+    throw AppError.notFound(
+      `No tax rate covers jurisdiction "${jurisdiction}" on ${asOf.toISOString().slice(0, 10)}`,
     )
   }
 
@@ -103,4 +95,4 @@ export async function GET(request: NextRequest) {
     effectivePercentage: Number((effectiveRate * 100).toFixed(4)),
     components,
   })
-}
+})

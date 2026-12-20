@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Decimal } from '@prisma/client/runtime/library'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
+import { assertInvoiceTransition } from '@/lib/invoice-status'
 import { extractRequestMetadata, logAuditEvent } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 import { parsePositiveMoney } from '@/lib/money'
@@ -264,6 +265,7 @@ export async function POST(
           select: { amount: true, status: true },
         })
         if (invoice.amount.isZero()) {
+          assertInvoiceTransition(invoice.status, 'paid', 'POST /api/credit-notes/[id]/apply')
           invoice = await tx.invoice.update({
             where: { id: allocation.invoiceId },
             data: { status: 'paid', paidAt: now },
