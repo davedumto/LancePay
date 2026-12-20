@@ -10,6 +10,12 @@ import {
   registerPersistedQuery,
 } from '@/lib/persisted-queries'
 import { isAdmin } from '@/lib/authorization'
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  isPayloadTooLarge,
+  payloadTooLargeResponse,
+  readJsonBody,
+} from '@/lib/request-body'
 import { AppError, withApiErrors } from '@/lib/app-error'
 
 export type GatewayTier = 'free' | 'starter' | 'pro' | 'enterprise'
@@ -117,9 +123,10 @@ async function resolveCallerTier(request: NextRequest, bodyTier?: string): Promi
 export const POST = withApiErrors(async (request: NextRequest) => {
     let body: unknown
     try {
-      body = await request.json()
-    } catch {
-      throw AppError.badRequest('Invalid JSON body')
+      body = await readJsonBody(request, DEFAULT_MAX_BODY_BYTES)
+    } catch (error) {
+      if (isPayloadTooLarge(error)) return payloadTooLargeResponse()
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 
     const parsed = registerPersistedQuerySchema.safeParse(body)

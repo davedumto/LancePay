@@ -4,6 +4,12 @@ import { prisma } from "@/lib/db";
 import { sendPaymentReceivedEmail, sendAdminAlertEmail } from "@/lib/email";
 import { logger } from "@/lib/logger";
 import { verifyMoonPaySignatureV2 } from "@/lib/moonpay-signature";
+import {
+  isPayloadTooLarge,
+  payloadTooLargeResponse,
+  readTextBody,
+  WEBHOOK_MAX_BODY_BYTES,
+} from "@/lib/request-body";
 import { canTransitionInvoice } from "@/lib/invoice-status";
 import { killSwitchGuard, KILL_SWITCH_KEYS } from "@/lib/kill-switch";
 
@@ -18,8 +24,14 @@ function getToleranceSeconds(): number {
 
 export async function POST(request: NextRequest) {
   try {
-    // Step 1: Read raw body and verify webhook signature
-    const rawBody = await request.text();
+    // Step 1: Read raw body (size-bounded) and verify webhook signature
+    let rawBody: string;
+    try {
+      rawBody = await readTextBody(request, WEBHOOK_MAX_BODY_BYTES);
+    } catch (error) {
+      if (isPayloadTooLarge(error)) return payloadTooLargeResponse();
+      throw error;
+    }
     const signature = request.headers.get("moonpay-signature-v2") ?? "";
     const secret = process.env.MOONPAY_WEBHOOK_KEY ?? "";
 
