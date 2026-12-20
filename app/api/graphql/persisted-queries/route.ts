@@ -16,6 +16,7 @@ import {
   payloadTooLargeResponse,
   readJsonBody,
 } from '@/lib/request-body'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 export type GatewayTier = 'free' | 'starter' | 'pro' | 'enterprise'
 
@@ -119,8 +120,7 @@ async function resolveCallerTier(request: NextRequest, bodyTier?: string): Promi
  * - Rejects queries whose depth or complexity exceeds the gateway thresholds for caller's tier.
  * - Stores the registration keyed by developer app + hash.
  */
-export async function POST(request: NextRequest) {
-  try {
+export const POST = withApiErrors(async (request: NextRequest) => {
     let body: unknown
     try {
       body = await readJsonBody(request, DEFAULT_MAX_BODY_BYTES)
@@ -131,30 +131,22 @@ export async function POST(request: NextRequest) {
 
     const parsed = registerPersistedQuerySchema.safeParse(body)
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: 'Invalid request body', details: parsed.error.flatten().fieldErrors },
-        { status: 400 },
-      )
+      throw new AppError(400, 'VALIDATION_FAILED', 'Invalid request body',
+        parsed.error.flatten().fieldErrors as Record<string, unknown>)
     }
 
     const { appId, query, hash: callerHash, tier: bodyTier } = parsed.data
     const normalized = normalizeQuery(query)
     if (!normalized || normalized.length === 0) {
-      return NextResponse.json({ error: 'Query body cannot be empty' }, { status: 400 })
+      throw AppError.badRequest('Query body cannot be empty')
     }
 
     const computedHash = computeSha256(normalized)
 
     if (callerHash && callerHash.toLowerCase() !== computedHash.toLowerCase()) {
-      return NextResponse.json(
-        {
-          error: `Query hash mismatch: expected ${callerHash}, computed ${computedHash}`,
-          code: 'HASH_MISMATCH',
-          expected: callerHash,
-          computed: computedHash,
-        },
-        { status: 400 },
-      )
+      throw new AppError(400, 'HASH_MISMATCH',
+        `Query hash mismatch: expected ${callerHash}, computed ${computedHash}`, undefined,
+        { expected: callerHash, computed: computedHash })
     }
 
     const tier = await resolveCallerTier(request, bodyTier)
@@ -162,29 +154,15 @@ export async function POST(request: NextRequest) {
     const { depth, complexity } = computeQueryMetrics(query)
 
     if (depth > limits.maxDepth) {
-      return NextResponse.json(
-        {
-          error: `Query depth ${depth} exceeds maximum allowed depth of ${limits.maxDepth} for tier ${tier}`,
-          code: 'GATEWAY_DEPTH_EXCEEDED',
-          depth,
-          maxDepth: limits.maxDepth,
-          tier,
-        },
-        { status: 400 },
-      )
+      throw new AppError(400, 'GATEWAY_DEPTH_EXCEEDED',
+        `Query depth ${depth} exceeds maximum allowed depth of ${limits.maxDepth} for tier ${tier}`, undefined,
+        { depth, maxDepth: limits.maxDepth, tier })
     }
 
     if (complexity > limits.maxComplexity) {
-      return NextResponse.json(
-        {
-          error: `Query complexity ${complexity} exceeds maximum allowed complexity of ${limits.maxComplexity} for tier ${tier}`,
-          code: 'GATEWAY_COMPLEXITY_EXCEEDED',
-          complexity,
-          maxComplexity: limits.maxComplexity,
-          tier,
-        },
-        { status: 400 },
-      )
+      throw new AppError(400, 'GATEWAY_COMPLEXITY_EXCEEDED',
+        `Query complexity ${complexity} exceeds maximum allowed complexity of ${limits.maxComplexity} for tier ${tier}`, undefined,
+        { complexity, maxComplexity: limits.maxComplexity, tier })
     }
 
     // Keyed by developer app + hash so same query text under different app is distinct
@@ -249,8 +227,4 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 },
     )
-  } catch (error) {
-    logger.error({ err: error }, 'POST /api/graphql/persisted-queries error')
-    return NextResponse.json({ error: 'Failed to register persisted query' }, { status: 500 })
-  }
-}
+})

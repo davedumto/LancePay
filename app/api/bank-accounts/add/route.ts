@@ -3,6 +3,7 @@ import { verifyNigerianBankAccount } from '@/lib/bank-verification'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 const BANKS: Record<string, string> = {
   '044': 'Access Bank',
@@ -29,18 +30,17 @@ const BANKS: Record<string, string> = {
   '057': 'Zenith Bank',
 }
 
-export async function POST(request: NextRequest) {
-  try {
+export const POST = withApiErrors(async (request: NextRequest) => {
     // Authenticate user
     const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
     const claims = await verifyAuthToken(authToken || '')
     if (!claims) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      throw AppError.unauthorized()
     }
 
     const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
     if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      throw AppError.notFound('User not found')
     }
 
     // Parse request body
@@ -48,36 +48,23 @@ export async function POST(request: NextRequest) {
 
     // Validate required fields
     if (!accountNumber || !bankCode) {
-      return NextResponse.json(
-        { error: 'Account number and bank code are required' },
-        { status: 400 }
-      )
+      throw AppError.badRequest('Account number and bank code are required')
     }
 
     // Validate account number format
     if (accountNumber.length !== 10 || !/^\d{10}$/.test(accountNumber)) {
-      return NextResponse.json(
-        { error: 'Invalid account number - must be 10 digits' },
-        { status: 400 }
-      )
+      throw AppError.badRequest('Invalid account number - must be 10 digits')
     }
     const bankName = BANKS[bankCode]
     if (!bankName) {
-      return NextResponse.json(
-        { error: 'Invalid bank code' },
-        { status: 400 }
-      )
+      throw AppError.badRequest('Invalid bank code')
     }
     const verification = await verifyNigerianBankAccount(accountNumber, bankCode)
 
     if (!verification.valid) {
-      return NextResponse.json(
-        {
-          error: verification.error || 'Account verification failed',
-          details: 'Please check your account number and bank code',
-        },
-        { status: 400 }
-      )
+      throw new AppError(400, 'VERIFICATION_FAILED', verification.error || 'Account verification failed', undefined, {
+        details: 'Please check your account number and bank code',
+      })
     }
     const existingAccount = await prisma.bankAccount.findFirst({
       where: {
@@ -87,10 +74,7 @@ export async function POST(request: NextRequest) {
     })
 
     if (existingAccount) {
-      return NextResponse.json(
-        { error: 'This bank account is already added to your profile' },
-        { status: 409 }
-      )
+      throw AppError.conflict('This bank account is already added to your profile')
     }
 
     // Determine if this is the first account (set as default)
@@ -123,20 +107,4 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     )
-  } catch (error) {
-    logger.error({ err: error }, 'Error adding bank account:')
-
-    // Handle Prisma unique constraint errors
-    if (error instanceof Error && error.message.includes('Unique constraint')) {
-      return NextResponse.json(
-        { error: 'This bank account already exists' },
-        { status: 409 }
-      )
-    }
-
-    return NextResponse.json(
-      { error: 'Failed to add bank account. Please try again.' },
-      { status: 500 }
-    )
-  }
-}
+  })

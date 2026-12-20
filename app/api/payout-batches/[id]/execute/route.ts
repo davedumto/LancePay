@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
 import { debitDelegatedUSDC } from '@/lib/stellar'
+import { killSwitchGuard, KILL_SWITCH_KEYS } from '@/lib/kill-switch'
 import {
   BATCH_STATUS,
   ITEM_STATUS,
@@ -66,6 +67,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
     if (batch.status === BATCH_STATUS.cancelled || batch.cancelledAt) {
       return NextResponse.json({ error: 'Payout batch is cancelled' }, { status: 409 })
     }
+
+    const killSwitch = await killSwitchGuard(KILL_SWITCH_KEYS.payouts)
+    if (killSwitch) return killSwitch
 
     const pendingItems = await prisma.payoutItem.findMany({
       where: { batchId: id, status: ITEM_STATUS.pending },

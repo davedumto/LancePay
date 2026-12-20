@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
 import { executeApprovedMultisigPayment } from '@/lib/collective-execution'
+import { decrypt } from '@/lib/crypto'
+import { submitMultisigPaymentWithRetry } from '@/lib/stellar'
+import { killSwitchGuard, KILL_SWITCH_KEYS } from '@/lib/kill-switch'
 import { requireWalletActor, requireWalletSigner } from '@/app/api/_lib/collective-wallet-auth'
 
 type RouteContext = { params: Promise<{ id: string; proposalId: string }> }
@@ -123,6 +126,9 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
         { status: 400 }
       )
     }
+
+    const killSwitch = await killSwitchGuard(KILL_SWITCH_KEYS.collectiveWallets)
+    if (killSwitch) return killSwitch
 
     const executionStartedAt = proposal.executionStartedAt ?? new Date()
 

@@ -1,14 +1,18 @@
 /**
  * Profit & Loss (P&L) Calculation Simulation Script
  *
- * Simulates freelancer revenue, platform fee deductions (0.5%),
+ * Simulates freelancer revenue, platform fee deductions (configured rate),
  * withdrawal fees (0.5%), and net profit calculations across scenarios.
  *
  * Usage: node scripts/test-p-and-l.js
  */
 
-const PLATFORM_FEE_RATE = 0.005; // 0.5%
-const WITHDRAWAL_FEE_RATE = 0.005; // 0.5%
+// Fee rates come from lib/fees.config.json — the single source of truth
+// shared with lib/fee-rates.ts (see docs/FEES.md).
+const {
+  platformFeeRate: PLATFORM_FEE_RATE,
+  withdrawalFeeRate: WITHDRAWAL_FEE_RATE,
+} = require('../lib/fees.config.json');
 
 function round2(n) {
   return Math.round((n + Number.EPSILON) * 100) / 100;

@@ -10,6 +10,8 @@ import {
   readTextBody,
   WEBHOOK_MAX_BODY_BYTES,
 } from "@/lib/request-body";
+import { canTransitionInvoice } from "@/lib/invoice-status";
+import { killSwitchGuard, KILL_SWITCH_KEYS } from "@/lib/kill-switch";
 
 const DEFAULT_SIGNATURE_TOLERANCE_SECONDS = 300;
 
@@ -95,6 +97,12 @@ export async function POST(request: NextRequest) {
     if (!invoice || invoice.status === "paid")
       return NextResponse.json({ received: true });
 
+    // Only open invoices may transition to paid; anything else (cancelled,
+    // voided, bad_debt) is acknowledged without mutation per the lifecycle
+    // contract in docs/INVOICE_LIFECYCLE.md.
+    if (!canTransitionInvoice(invoice.status, "paid"))
+      return NextResponse.json({ received: true });
+
     // Validate amount and currency
     const invoiceAmountDecimal = new Decimal(invoice.amount);
     const settledAmountDecimal = settledAmount
@@ -145,7 +153,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ received: true });
     }
 
-    // Amount and currency match - proceed with payment
+    // Amount and currency match - proceed with payment, unless settlement is
+    // frozen by an engaged kill switch. MoonPay retries non-2xx webhooks, so a
+    // 503 + Retry-After safely defers settlement until the incident resolves.
+    const killSwitch = await killSwitchGuard(KILL_SWITCH_KEYS.moonpay);
+    if (killSwitch) return killSwitch;
+
     const settled = await prisma.$transaction(async (tx: any) => {
       const now = new Date();
 

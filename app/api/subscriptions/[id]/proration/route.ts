@@ -22,55 +22,51 @@ import {
 // The current billing period is the one ending at nextGenerationDate. See
 // lib/proration.ts for the time basis, rounding and sign convention.
 
-function unprocessable(code: string, error: string) {
-  return NextResponse.json({ error, code }, { status: 422 })
+function unprocessable(code: string, error: string): AppError {
+  return new AppError(422, code, error)
 }
 
-export async function POST(
+export const POST = withApiErrors(async (
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
-) {
-  try {
+) => {
     const { id } = await params
     const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
-    if (!authToken) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!authToken) throw AppError.unauthorized()
 
     const claims = await verifyAuthToken(authToken)
-    if (!claims) return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
+    if (!claims) throw AppError.unauthorized('Invalid token')
 
     const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
-    if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    if (!user) throw AppError.notFound('User not found')
 
     let body: unknown
     try {
       body = await request.json()
     } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+      throw AppError.badRequest('Invalid JSON body')
     }
 
     const payload = (body ?? {}) as Record<string, unknown>
 
     const newAmount = parsePositiveMoney(payload.newAmount)
     if (!newAmount) {
-      return NextResponse.json(
-        { error: 'newAmount must be a positive amount with at most 2 decimal places' },
-        { status: 400 },
-      )
+      throw AppError.badRequest('newAmount must be a positive amount with at most 2 decimal places')
     }
 
     let changeAt = new Date()
     if (payload.effectiveAt !== undefined) {
       if (typeof payload.effectiveAt !== 'string') {
-        return NextResponse.json({ error: 'effectiveAt must be an ISO date string' }, { status: 400 })
+        throw AppError.badRequest('effectiveAt must be an ISO date string')
       }
       changeAt = new Date(payload.effectiveAt)
       if (Number.isNaN(changeAt.getTime())) {
-        return NextResponse.json({ error: 'effectiveAt must be a valid ISO date string' }, { status: 400 })
+        throw AppError.badRequest('effectiveAt must be a valid ISO date string')
       }
     }
 
     if (payload.currency !== undefined && typeof payload.currency !== 'string') {
-      return NextResponse.json({ error: 'currency must be a string' }, { status: 400 })
+      throw AppError.badRequest('currency must be a string')
     }
 
     const subscription = await prisma.subscription.findFirst({
@@ -87,11 +83,11 @@ export async function POST(
     })
 
     if (!subscription) {
-      return NextResponse.json({ error: 'Subscription not found' }, { status: 404 })
+      throw AppError.notFound('Subscription not found')
     }
 
     if (subscription.status !== 'active') {
-      return unprocessable(
+      throw unprocessable(
         'SUBSCRIPTION_NOT_ACTIVE',
         `Cannot prorate a ${subscription.status} subscription`,
       )
@@ -101,14 +97,14 @@ export async function POST(
       typeof payload.currency === 'string' &&
       payload.currency.trim().toUpperCase() !== subscription.currency.toUpperCase()
     ) {
-      return unprocessable(
+      throw unprocessable(
         'CURRENCY_MISMATCH',
         `currency must match the subscription currency (${subscription.currency})`,
       )
     }
 
     if (!isBillingFrequency(subscription.frequency) || !Number.isInteger(subscription.interval) || subscription.interval < 1) {
-      return unprocessable(
+      throw unprocessable(
         'UNSUPPORTED_BILLING_PERIOD',
         'Subscription billing frequency or interval is not supported for proration',
       )
@@ -118,7 +114,7 @@ export async function POST(
     const periodStart = billingPeriodStart(periodEnd, subscription.frequency, subscription.interval)
 
     if (changeAt < periodStart || changeAt > periodEnd) {
-      return unprocessable(
+      throw unprocessable(
         'EFFECTIVE_DATE_OUTSIDE_BILLING_PERIOD',
         'effectiveAt must fall within the current billing period',
       )
@@ -150,8 +146,4 @@ export async function POST(
       netAmount: result.netAmount.toNumber(),
       signConvention: PRORATION_SIGN_CONVENTION,
     })
-  } catch (error) {
-    logger.error({ err: error }, 'POST /api/subscriptions/[id]/proration error')
-    return NextResponse.json({ error: 'Failed to calculate proration' }, { status: 500 })
-  }
-}
+})

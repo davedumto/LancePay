@@ -45,11 +45,11 @@
                     │                                │                                │
                     ▼                                ▼                                ▼
           ┌─────────────────┐               ┌─────────────────┐               ┌─────────────────┐
-          │      NEON       │               │     UPSTASH     │               │    ALCHEMY      │
-          │  (PostgreSQL)   │               │     (Redis)     │               │   (Base RPC)    │
-          │   Serverless    │               │  Rate Limiting  │               │  Blockchain     │
-          └─────────────────┘               │  Session Cache  │               └─────────────────┘
-                                            └─────────────────┘
+          │      NEON       │               │  IN-MEMORY      │               │    STELLAR      │
+          │  (PostgreSQL)   │               │  RATE LIMITING  │               │   HORIZON       │
+          │   Serverless    │               │ (per-instance)  │               │ (RPC + account  │
+          └─────────────────┘               └─────────────────┘               │    data)        │
+                                                                            └─────────────────┘
                     
                     ┌────────────────────────────────────────────────────────────────┐
                     │                     EXTERNAL SERVICES                          │
@@ -67,8 +67,8 @@
 | **Frontend + API** | Vercel (Next.js) | Edge functions, auto-scaling, zero config |
 | **Database** | Neon (PostgreSQL) | True serverless, branching, global edge |
 | **Auth + Wallets** | Privy | Google OAuth + embedded wallets in one SDK |
-| **Cache/Rate Limit** | Upstash Redis | Serverless, pay-per-request |
-| **Blockchain RPC** | Alchemy | Reliable, enhanced APIs, webhooks |
+| **Rate Limiting** | In-memory store (`lib/rate-limit.ts`, `lib/shared-cache.ts`) | Zero external deps; per-instance on serverless |
+| **Blockchain RPC** | Stellar Horizon (`NEXT_PUBLIC_STELLAR_HORIZON_URL`) | Native ledger for USDC payments and account data |
 | **CDN/Security** | Cloudflare | DDoS protection, WAF, caching |
 | **Secrets** | Vercel Environment Variables | Encrypted, per-environment |
 | **Monitoring** | Sentry + Vercel Analytics | Errors + performance |
@@ -158,11 +158,14 @@ PRIVY_APP_SECRET=your-privy-app-secret
 PRIVY_WEBHOOK_SECRET=your-webhook-secret
 
 # ═══════════════════════════════════════════════════════════════
-# BLOCKCHAIN
+# BLOCKCHAIN (Stellar)
 # ═══════════════════════════════════════════════════════════════
-ALCHEMY_API_KEY=your-alchemy-key
-NEXT_PUBLIC_BASE_RPC_URL=https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}
-USDC_CONTRACT_ADDRESS=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
+STELLAR_NETWORK=testnet            # testnet | public
+STELLAR_FUNDING_WALLET_SECRET=S...
+NEXT_PUBLIC_STELLAR_NETWORK=testnet
+NEXT_PUBLIC_STELLAR_HORIZON_URL=https://horizon-testnet.stellar.org
+NEXT_PUBLIC_USDC_ISSUER=GA...
+NEXT_PUBLIC_USDC_CODE=USDC
 
 # ═══════════════════════════════════════════════════════════════
 # ONRAMP (MoonPay)
@@ -179,12 +182,6 @@ YELLOWCARD_SECRET_KEY=your-secret-key
 YELLOWCARD_WEBHOOK_SECRET=your-webhook-secret
 
 # ═══════════════════════════════════════════════════════════════
-# CACHE (Upstash Redis)
-# ═══════════════════════════════════════════════════════════════
-UPSTASH_REDIS_REST_URL=https://xxx.upstash.io
-UPSTASH_REDIS_REST_TOKEN=xxx
-
-# ═══════════════════════════════════════════════════════════════
 # EMAIL (Resend)
 # ═══════════════════════════════════════════════════════════════
 RESEND_API_KEY=re_xxx
@@ -193,7 +190,11 @@ RESEND_API_KEY=re_xxx
 # MONITORING
 # ═══════════════════════════════════════════════════════════════
 SENTRY_DSN=https://xxx@sentry.io/xxx
+NEXT_PUBLIC_SENTRY_DSN=https://xxx@sentry.io/xxx
 SENTRY_AUTH_TOKEN=xxx
+SENTRY_ORG=your-org-slug
+SENTRY_PROJECT=your-project-slug
+# Optional: SENTRY_ENVIRONMENT, SENTRY_TRACES_SAMPLE_RATE (default 0.1)
 ```
 
 ---
@@ -225,6 +226,35 @@ SENTRY_AUTH_TOKEN=xxx
   ]
 }
 ```
+
+### Function Regions & Duration (`vercel.json`)
+
+`vercel.json` pins every function to a single region and sets explicit
+`maxDuration` budgets for the long-running route families:
+
+| Setting | Value | Rationale |
+| ------- | ----- | --------- |
+| `regions` | `["iad1"]` (US East) | Matches the Neon project's `us-east-1` region (`DATABASE_URL` host `*.us-east-1.aws.neon.tech`). Running functions next to the database removes ~70-80 ms of round-trip per query, which dominates list endpoints that fan out into many Prisma calls. |
+| `functions["app/api/cron/**"].maxDuration` | `60`s | Cron handlers (`cancel-overdue-invoices`, `process-webhook-retries`, `recompute-trust-scores`, `execute-account-deletions`) batch over rows and call external providers; measured worst case is a full retry sweep of `webhookDelivery` rows plus Horizon/off-ramp calls. |
+| `functions["app/api/webhooks/**"].maxDuration` | `30`s | Inbound provider webhooks (MoonPay, offramp, Privy) must verify signatures, settle invoices inside a Prisma transaction, and send email before acknowledging; 30s covers provider-side latency spikes. |
+| `functions["*pdf*"].maxDuration` | `60`s | `@react-pdf/renderer` document generation for invoices, client statements, and PDF regeneration is CPU-bound and scales with invoice line count. |
+
+**Duration limits per Vercel plan:** Hobby allows `maxDuration` up to **60s** on
+serverless functions (and crons are limited to once per day on Hobby — the
+`*/5 * * * *` retry cron requires Pro). Pro supports up to **300s** (5 min,
+extendable to 800s on Fluid compute); Enterprise up to **900s**. The values
+above fit Hobby/Pro; raise them only after measuring p95 durations in
+observability, since billed duration accrues per invocation.
+
+**Cron idempotency:** every cron route must be safe to re-run after a
+timeout. `process-webhook-retries` claims rows with a conditional
+`updateMany(status IN pending/failed -> processing)` so a concurrent or
+repeated sweep cannot double-deliver; `execute-account-deletions` claims
+`accountDeletionRequest` rows the same way (`pending -> in_progress`);
+`cancel-overdue-invoices` only transitions invoices still `pending` inside a
+transaction, and `recompute-trust-scores` is a pure recomputation that
+skips unchanged users. A killed invocation therefore leaves work in a
+claimable state for the next run.
 
 ### Neon Setup
 
@@ -277,7 +307,6 @@ Revisit if we move routes to the Edge runtime or see latency from TCP connection
 ```typescript
 // lib/db.ts
 import { PrismaClient } from '@prisma/client'
-import { buildDatabaseUrl } from './db-url'
 
 const globalForPrisma = global as unknown as { prisma: PrismaClient }
 
@@ -321,10 +350,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
           createOnLogin: 'all-users',
           noPromptOnSignature: true,
         },
-        
-        // Default chain
-        defaultChain: base,
-        supportedChains: [base],
       }}
     >
       {children}
@@ -362,25 +387,6 @@ export function AuthButton() {
 }
 ```
 
-### Client IP resolution and trusted proxies
-
-`lib/client-ip.ts` is the single resolver used by both the rate limiter
-(`lib/rate-limit.ts`) and audit metadata (`lib/audit.ts`). Resolution order:
-
-1. `x-real-ip` — set by the hosting platform edge; not client-spoofable on
-   Vercel.
-2. `cf-connecting-ip` — set by Cloudflare; trusted only when the request
-   actually arrives through Cloudflare.
-3. `x-vercel-forwarded-for`, then `x-forwarded-for` — only the hop at index
-   `hops.length - TRUSTED_PROXY_HOPS` is trusted, because every proxy in front
-   of the app appends the address it observed. The left-most entries are
-   client-controlled and must never be used directly.
-
-**Deployment assumption:** set `TRUSTED_PROXY_HOPS` to the number of trusted
-reverse proxies in front of the Next.js server (e.g. `1` for a single
-load balancer, `2` for Cloudflare + load balancer). If your platform injects a
-dedicated client-IP header (Cloudflare, Vercel), steps 1–2 already cover it and
-`TRUSTED_PROXY_HOPS` only matters for generic `x-forwarded-for` setups.
 
 ### Rate limit policies
 
@@ -404,25 +410,18 @@ per-user limits inside handlers.
 
 ### Upstash Redis Usage
 
-```typescript
-// lib/redis.ts
-import { Redis } from '@upstash/redis'
+The app does **not** use a Redis client. Rate limiting and short-lived caching
+are handled by in-process stores:
 
-export const redis = new Redis({
-  url: process.env.UPSTASH_REDIS_REST_URL!,
-  token: process.env.UPSTASH_REDIS_REST_TOKEN!,
-})
+- `lib/rate-limit.ts` — sliding-window counters kept in a global `Map`
+  (shared across warm serverless invocations on the same instance). Defines
+  middleware policies (`/api/pay`, `/api/auth`) and per-route
+  `RouteRateLimiter` instances for 2FA and KYC endpoints.
+- `lib/shared-cache.ts` — generic TTL cache (`SharedCache`) used for
+  exchange-rate and other frequently read values.
 
-// Rate limiting
-export async function rateLimit(ip: string, limit = 10, window = 60) {
-  const key = `rate_limit:${ip}`
-  const current = await redis.incr(key)
-  if (current === 1) {
-    await redis.expire(key, window)
-  }
-  return current <= limit
-}
-```
+Because the store is per-instance, limits are approximate under horizontal
+scaling — sufficient for abuse prevention, not for strict quotas.
 
 ---
 
@@ -532,7 +531,7 @@ export async function POST(request: Request) {
 | Security Measure | Implementation |
 |------------------|----------------|
 | **Authentication** | Privy (Google OAuth + session tokens) |
-| **Rate Limiting** | Upstash Redis (10 req/min for auth, 100/min for API) |
+| **Rate Limiting** | In-memory limiter in `lib/rate-limit.ts` (policies for `/api/pay`, `/api/auth`, 2FA, KYC) |
 | **Input Validation** | Zod schemas on all inputs |
 | **SQL Injection** | Parameterized queries (Prisma) |
 | **XSS** | React auto-escapes, CSP headers |
@@ -571,6 +570,12 @@ input unchanged.
    automatically on their next write.
 4. Remove the old key once all rows are re-encrypted.
 
+For rotating the Stellar delegated withdrawal signer
+(`WITHDRAWAL_DELEGATE_SECRET_KEY`), see
+[DELEGATED_SIGNER.md](DELEGATED_SIGNER.md) — it covers key ids, the
+primary/previous rotation overlap, pre-signing withdrawal limits, and the
+audit endpoint that records each rotation.
+
 ---
 
 ## 5. Deployment Pipeline
@@ -596,7 +601,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
           cache: 'npm'
       
       - name: Install dependencies
@@ -629,6 +634,42 @@ jobs:
           vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
           vercel-args: '--prod'
 ```
+
+### Node.js version
+
+The canonical Node.js version is **Node.js 22**, defined once in `.nvmrc`
+(`22`). Every other source must agree with it:
+
+- `package.json` → `engines.node` is `>=22 <23`, and `.npmrc` sets
+  `engine-strict=true`, so `npm ci`/`npm install` fails on any other major.
+- `.github/workflows/*.yml` → every `actions/setup-node` step uses
+  `node-version-file: .nvmrc`; literal `node-version:` pins are rejected.
+- `scripts/check-node-version.mjs` runs in CI and fails the build when
+  `.nvmrc`, `engines.node`, the workflows, or this document drift apart.
+
+Local dev: `nvm use` (or `nvm install`) reads `.nvmrc` automatically.
+
+**Vercel:** the Vercel project must be configured to build on Node.js 22.x
+(Project Settings → General → Node.js Version). Vercel does not read `.nvmrc`
+for the build image; set it explicitly to `22.x` so deployments match CI —
+native modules such as `bcrypt` and `fetch` semantics differ across majors.
+
+### Branch protection & required reviews
+
+The `main` branch must have branch protection enabled (Settings → Branches →
+Branch protection rules for `main`):
+
+- Require a pull request before merging, with **at least 1 approval**.
+- **Require review from Code Owners** — `.github/CODEOWNERS` assigns owners for
+  money paths (`app/api/withdrawals`, `app/api/payout-batches`,
+  `app/api/collective-wallets`, `lib/withdrawal-ledger.ts`, `lib/stellar.ts`,
+  `app/api/webhooks`), auth (`lib/auth.ts`, `middleware.ts`,
+  `app/api/admin`), contracts (`contracts/`), and `prisma/schema.prisma`.
+- Require status checks to pass (CI `lint`, `test`, `build`, `secret-scan`).
+
+Authors must complete the money-path review checklist in
+`.github/pull_request_template.md` (tests, Decimal money handling,
+idempotency, auth, audit logging) before requesting review.
 
 ### Database Migrations with Neon Branching
 
@@ -678,13 +719,13 @@ Vercel handles scaling automatically:
 ### Caching Strategy
 
 ```typescript
-// Cache frequently accessed data
+// Cache frequently accessed data (per-instance, see lib/shared-cache.ts)
 export async function getExchangeRate() {
-  const cached = await redis.get('exchange_rate:USD_NGN')
-  if (cached) return JSON.parse(cached)
+  const cached = sharedCache.get('exchange_rate:USD_NGN')
+  if (cached) return cached
   
   const rate = await fetchFromYellowCard()
-  await redis.setex('exchange_rate:USD_NGN', 300, JSON.stringify(rate))
+  sharedCache.set('exchange_rate:USD_NGN', rate, 5 * 60_000)
   return rate
 }
 ```
@@ -705,26 +746,50 @@ The pino logger in `lib/logger.ts` redacts sensitive values before they reach Ve
 
 ### Error Tracking (Sentry)
 
+Sentry is wired through the `@sentry/nextjs` SDK and is **disabled unless a DSN is configured** — the app runs fine without it.
+
+| File | Runtime | DSN env var |
+|------|---------|-------------|
+| `sentry.server.config.ts` | Node.js server | `SENTRY_DSN` |
+| `sentry.edge.config.ts` | Edge | `SENTRY_DSN` |
+| `instrumentation-client.ts` | Browser | `NEXT_PUBLIC_SENTRY_DSN` |
+| `instrumentation.ts` | registers the two server configs via `register()` | — |
+
+`next.config.ts` wraps the config with `withSentryConfig`; source-map upload only runs when `SENTRY_AUTH_TOKEN` is set, with `SENTRY_ORG`/`SENTRY_PROJECT` read from env.
+
+#### PII scrubbing (`beforeSend`)
+
+Every `Sentry.init` uses `beforeSend: scrubSentryEvent` from `lib/sentry-scrub.ts`, which:
+
+- Redacts `authorization`, `cookie`, signature (`x-yc-signature`, `moonpay-signature*`, `svix-signature`) and API-key headers.
+- Recursively redacts sensitive keys: tokens, secrets, passwords, `accountNumber`/`routingNumber`/`iban`/`cardNumber`, wallet material (`secretKey`, `privateKey`, `seed`, `mnemonic`).
+- Replaces email addresses in string values with `[email]`.
+- Tags each event with `requestId` (the `x-request-id` propagated by middleware) and `route` (transaction name or request path) for correlation with pino logs.
+
+Unit tests live in `tests/lib.sentry-scrub.test.ts`.
+
 ```typescript
-// sentry.client.config.ts
+// Minimal init shape (real files add environment/release/sample-rate)
 import * as Sentry from '@sentry/nextjs'
 
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
-  environment: process.env.NEXT_PUBLIC_APP_ENV,
-  tracesSampleRate: 0.1,
+  beforeSend: (event) => scrubSentryEvent(event),
 })
 ```
 
 ### Health Checks
 
+Two side-effect-free endpoints exist for uptime monitors:
+
+- `GET /api/health` — liveness; returns `{ "status": "ok" }` without touching dependencies.
+- `GET /api/health/ready` — readiness; probes Postgres (`SELECT 1`), Horizon (root request) and Resend configuration with ~2.5s timeouts. Returns `200` when all are `ok`, otherwise `503` with per-dependency `{ status, latencyMs }` — no secrets or hostnames. Point your uptime monitor at `/api/health/ready` and alert on non-200.
 ```typescript
 // app/api/health/route.ts
 export async function GET() {
   const checks = {
     database: await checkDatabase(),
-    redis: await checkRedis(),
-    blockchain: await checkBlockchainRPC(),
+    stellar: await checkStellarHorizon(),
   }
   
   const healthy = Object.values(checks).every(c => c.status === 'ok')
@@ -746,9 +811,15 @@ export async function GET() {
 
 ### Recovery Procedures
 
+Full procedures — Neon PITR steps and data-loss window, Stellar key-loss
+handling (funding wallet, delegated signer, collective wallets), safe webhook
+replay, and the quarterly drill checklist — live in
+[DISASTER_RECOVERY.md](DISASTER_RECOVERY.md). Quick reference:
+
 ```bash
 # 1. Database restore (Neon)
-# Use Neon console → Branches → Restore to point in time
+# Console → Branches → New branch → restore from history (point in time),
+# verify, then promote. See DISASTER_RECOVERY.md §1.
 
 # 2. Rollback deployment (Vercel)
 vercel rollback [deployment-url]
@@ -765,12 +836,11 @@ vercel rollback [deployment-url]
 | **Vercel** | Free | $20/mo | $150/mo |
 | **Neon** | Free | $19/mo | $69/mo |
 | **Privy** | Free (< 1K MAU) | $99/mo | $299/mo |
-| **Upstash** | Free | $10/mo | $50/mo |
-| **Alchemy** | Free | Free | $49/mo |
+| **Stellar Horizon** | Free | Free | Free |
 | **Sentry** | Free | Free | $26/mo |
 | **Cloudflare** | Free | Free | $20/mo |
 | **Resend** | Free | $20/mo | $50/mo |
-| **Total** | **$0** | **~$170/mo** | **~$715/mo** |
+| **Total** | **$0** | **~$180/mo** | **~$615/mo** |
 
 ---
 
@@ -793,7 +863,7 @@ vercel rollback [deployment-url]
 - [ ] Set up MoonPay sandbox (onramp)
 - [ ] Apply for Yellow Card API access (offramp)
 - [ ] Configure webhook handlers
-- [ ] Add rate limiting with Upstash
+- [ ] Configure rate limiting policies (`lib/rate-limit.ts`)
 
 ### Week 3: Production Readiness
 - [ ] Configure Cloudflare (DNS + WAF)

@@ -2,20 +2,48 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { PATCH } from './route'
 import { NextRequest } from 'next/server'
 
+const levelStore = { value: 'info' }
+
 vi.mock('@/lib/db', () => ({
   prisma: {
     user: { findUnique: vi.fn() },
+    systemConfig: {
+      findUnique: vi.fn(async () => null),
+      upsert: vi.fn(async () => null),
+    },
   },
 }))
 vi.mock('@/lib/auth', () => ({ verifyAuthToken: vi.fn() }))
+vi.mock('@/lib/logger', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/logger')>()
+  return {
+    ...actual,
+    logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn(), level: 'info' },
+    getEffectiveLogLevel: vi.fn(async () => levelStore.value),
+    setRuntimeLogLevel: vi.fn(async (level: string) => {
+      levelStore.value = level
+    }),
+  }
+})
+// Reference example of the shared mock helpers — see docs/TESTING.md
+// "Mocking conventions".
+vi.mock('@/lib/db', async () => {
+  const { prismaMockModule } = await import('@/tests/helpers/prisma')
+  return prismaMockModule()
+})
+vi.mock('@/lib/auth', async () => {
+  const { authModuleMock } = await import('@/tests/helpers/auth')
+  return authModuleMock()
+})
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), info: vi.fn() } }))
 
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
+import { adminUser, regularUser, testClaims } from '@/tests/helpers/auth'
 
-const mockAdmin = { id: 'user-1', role: 'admin', email: 'admin@test.com' }
-const mockUser = { id: 'user-2', role: 'user', email: 'user@test.com' }
-const mockClaims = { userId: 'privy-1' }
+const mockAdmin = { ...adminUser }
+const mockUser = { ...regularUser }
+const mockClaims = testClaims()
 
 function makeRequest(body: unknown): NextRequest {
   return new NextRequest('http://localhost/api/routes-d/system/log-level', {
@@ -27,6 +55,7 @@ function makeRequest(body: unknown): NextRequest {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  levelStore.value = 'info'
   vi.mocked(verifyAuthToken).mockResolvedValue(mockClaims as any)
   vi.mocked(prisma.user.findUnique).mockResolvedValue(mockAdmin as any)
 })
@@ -90,5 +119,38 @@ describe('PATCH /api/routes-d/system/log-level', () => {
     vi.mocked(prisma.user.findUnique).mockRejectedValue(new Error('DB error'))
     const res = await PATCH(makeRequest({ level: 'debug' }))
     expect(res.status).toBe(500)
+  })
+
+  it('persists the level through the shared store with the actor', async () => {
+    const { setRuntimeLogLevel } = await import('@/lib/logger')
+    const res = await PATCH(makeRequest({ level: 'debug' }))
+    expect(res.status).toBe(200)
+    expect(setRuntimeLogLevel).toHaveBeenCalledWith('debug', 'admin@test.com')
+    expect(levelStore.value).toBe('debug')
+  })
+})
+
+describe('GET /api/routes-d/system/log-level', () => {
+  it('returns the effective level for an admin', async () => {
+    const { GET } = await import('./route')
+    const res = await GET(
+      new NextRequest('http://localhost/api/routes-d/system/log-level', {
+        headers: { authorization: 'Bearer token' },
+      }),
+    )
+    const data = await res.json()
+    expect(res.status).toBe(200)
+    expect(data.currentLevel).toBe('info')
+  })
+
+  it('returns 403 for non-admin', async () => {
+    const { GET } = await import('./route')
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(mockUser as any)
+    const res = await GET(
+      new NextRequest('http://localhost/api/routes-d/system/log-level', {
+        headers: { authorization: 'Bearer token' },
+      }),
+    )
+    expect(res.status).toBe(403)
   })
 })

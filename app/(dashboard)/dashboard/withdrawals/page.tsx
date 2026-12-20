@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { ArrowUpRight, Plus, Building2 } from "lucide-react";
 import { usePrivy } from "@privy-io/react-auth";
+import { apiFetch } from "@/lib/api-fetch";
 
 export default function WithdrawalsPage() {
   const [rate, setRate] = useState(1600);
@@ -28,22 +29,22 @@ export default function WithdrawalsPage() {
         return;
       }
 
-      const [rateRes, banksRes, withdrawRes, balanceRes] = await Promise.all([
-        fetch("/api/exchange-rate"),
-        fetch("/api/bank-accounts", { headers: { Authorization: `Bearer ${token}` } }),
-        fetch("/api/withdrawals", { headers: { Authorization: `Bearer ${token}` } }),
-        fetch("/api/user/balance", { headers: { Authorization: `Bearer ${token}` } }),
+      const auth = { headers: { Authorization: `Bearer ${token}` } };
+      const [rateData, banksData, withdrawData, balanceData] = await Promise.all([
+        apiFetch<any>("/api/exchange-rate").catch(() => null),
+        apiFetch<any>("/api/bank-accounts", auth).catch(() => null),
+        apiFetch<any>("/api/withdrawals", auth).catch(() => null),
+        apiFetch<any>("/api/user/balance", auth).catch(() => null),
       ]);
 
-      if (rateRes.ok) setRate((await rateRes.json()).rate);
-      if (banksRes.ok) {
-        const d = await banksRes.json();
-        setBankAccounts(d.bankAccounts);
-        setBanks(d.banks || {});
-        if (d.bankAccounts[0]) setSelectedBank(d.bankAccounts[0].id);
+      if (rateData) setRate(rateData.rate);
+      if (banksData) {
+        setBankAccounts(banksData.bankAccounts);
+        setBanks(banksData.banks || {});
+        if (banksData.bankAccounts[0]) setSelectedBank(banksData.bankAccounts[0].id);
       }
-      if (withdrawRes.ok) setWithdrawals((await withdrawRes.json()).withdrawals);
-      if (balanceRes.ok) setBalance(await balanceRes.json());
+      if (withdrawData) setWithdrawals(withdrawData.withdrawals);
+      if (balanceData) setBalance(balanceData);
       setIsLoading(false);
     }
     load();

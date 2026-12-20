@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Decimal } from '@prisma/client/runtime/library'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
+import { assertInvoiceTransition } from '@/lib/invoice-status'
 import { logger } from '@/lib/logger'
 import { parsePositiveMoney } from '@/lib/money'
 
@@ -122,6 +123,9 @@ export async function POST(
       })
       if (noteUpdated.count !== 1) return { error: 'balance-changed' as const, remaining }
 
+      if (invoice.amount.eq(amount)) {
+        assertInvoiceTransition(invoice.status, 'paid', 'POST /api/credit-notes/[id]/applications')
+      }
       const invoiceUpdated = await tx.invoice.updateMany({
         where: { id: invoice.id, userId: user.id, status: { in: ['pending', 'overdue'] }, amount: { gte: amount } },
         data: { amount: { decrement: amount }, ...(invoice.amount.eq(amount) ? { status: 'paid', paidAt: now } : {}) },

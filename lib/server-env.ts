@@ -1,5 +1,6 @@
-import { Networks } from '@stellar/stellar-sdk'
+import { Keypair, Networks } from '@stellar/stellar-sdk'
 import { z } from 'zod'
+import { logger } from './logger'
 import { FX_LOCK_SETTINGS, resolveFxLockMinutes } from './fx-lock-bounds'
 
 /** Canonical Stellar network variable. */
@@ -13,6 +14,7 @@ const serverEnvSchema = z.object({
   STELLAR_NETWORK: z.enum(['testnet', 'mainnet', 'public']).optional(),
   STELLAR_FUNDING_WALLET_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
   STELLAR_FUNDING_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
+  TREASURY_WALLET_ADDRESS: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
   NEXT_PUBLIC_USDC_CODE: z.string().min(1).optional(),
   NEXT_PUBLIC_USDC_ISSUER: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
   STELLAR_MAX_FEE: z.coerce.number().int().positive().optional(),
@@ -28,6 +30,7 @@ export type ServerEnv = {
   networkPassphrase: string
   horizonUrl: string
   fundingSecret?: string
+  treasuryWalletAddress?: string
   usdcCode: string
   usdcIssuer: string
   maxFee: number
@@ -95,9 +98,27 @@ export function validateServerEnv(
   const resolvedNetwork = resolveStellarNetwork(env, warn)
   const network = resolvedNetwork ?? 'testnet'
   const fundingSecret = env.STELLAR_FUNDING_WALLET_SECRET || env.STELLAR_FUNDING_SECRET
+  const treasuryWalletAddress = env.TREASURY_WALLET_ADDRESS?.trim() || undefined
   const missingGroups: string[] = []
 
   if (!resolvedNetwork || !fundingSecret) missingGroups.push('Stellar')
+  if (!treasuryWalletAddress) {
+    issues.push('TREASURY_WALLET_ADDRESS must be configured for withdrawals')
+  } else if (fundingSecret) {
+    // A treasury that is the funding wallet itself would sweep every
+    // withdrawal back into the hot wallet - almost always a copy-paste error.
+    try {
+      const fundingPublicKey = Keypair.fromSecret(fundingSecret).publicKey()
+      if (fundingPublicKey === treasuryWalletAddress) {
+        warn(
+          'TREASURY_WALLET_ADDRESS equals the funding wallet address; ' +
+            'withdrawals would pay the funding wallet itself. Use a dedicated treasury account.',
+        )
+      }
+    } catch {
+      // An invalid funding secret is already reported by the schema above.
+    }
+  }
   if (!env.NEXT_PUBLIC_PRIVY_APP_ID || !env.PRIVY_APP_SECRET) missingGroups.push('Privy')
   if (!env.OFFRAMP_API_KEY || !env.OFFRAMP_API_SECRET || !env.OFFRAMP_API_URL) {
     missingGroups.push('off-ramp')
@@ -153,6 +174,7 @@ export function validateServerEnv(
       horizonUrl ||
       (network === 'mainnet' ? 'https://horizon.stellar.org' : DEFAULT_HORIZON_URL),
     fundingSecret,
+    treasuryWalletAddress,
     usdcCode: env.NEXT_PUBLIC_USDC_CODE || 'USDC',
     usdcIssuer: env.NEXT_PUBLIC_USDC_ISSUER || DEFAULT_USDC_ISSUER,
     maxFee: parsed.success ? parsed.data.STELLAR_MAX_FEE ?? 10_000 : 10_000,
@@ -170,6 +192,7 @@ const SERVER_ENV_KEYS = [
   'STELLAR_NETWORK',
   'STELLAR_FUNDING_WALLET_SECRET',
   'STELLAR_FUNDING_SECRET',
+  'TREASURY_WALLET_ADDRESS',
   'NEXT_PUBLIC_USDC_CODE',
   'NEXT_PUBLIC_USDC_ISSUER',
   'STELLAR_MAX_FEE',

@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
 import { verifyAuthToken } from '@/lib/auth'
 import { isAdmin } from '@/lib/authorization'
+import { invalidateFeatureFlagCache } from '@/lib/feature-flags'
 
 const updateFeatureFlagSchema = z.object({
   concurrencyToken: z.union([z.string(), z.number()]).optional(),
@@ -213,6 +214,8 @@ export async function PATCH(
         },
       })
     })
+
+    invalidateFeatureFlagCache(cleanKey)
 
     logger.info(
       { key: cleanKey, version: nextVersion, adminId: admin.id },
