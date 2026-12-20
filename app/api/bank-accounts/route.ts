@@ -5,6 +5,7 @@ import { verifyNigerianBankAccount } from '@/lib/bank-verification'
 import { verifyTwoFactorForRequest } from '@/lib/two-factor'
 import { addBankAccountSchema } from '@/lib/validations'
 import { twoFactorLimiter, buildRateLimitResponse } from '@/lib/rate-limit'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 const BANKS: Record<string, string> = {
   '044': 'Access Bank',
@@ -31,34 +32,34 @@ const BANKS: Record<string, string> = {
   '057': 'Zenith Bank',
 }
 
-export async function GET(request: NextRequest) {
+export const GET = withApiErrors(async (request: NextRequest) => {
   const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
   const claims = await verifyAuthToken(authToken || '')
-  if (!claims) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!claims) throw AppError.unauthorized()
 
   const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
-  if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 })
+  if (!user) throw AppError.notFound('User not found')
 
   const bankAccounts = await prisma.bankAccount.findMany({
     where: { userId: user.id },
     orderBy: { createdAt: 'desc' },
   })
   return NextResponse.json({ bankAccounts, banks: BANKS })
-}
+})
 
-export async function POST(request: NextRequest) {
+export const POST = withApiErrors(async (request: NextRequest) => {
   const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
   const claims = await verifyAuthToken(authToken || '')
-  if (!claims) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!claims) throw AppError.unauthorized()
 
   const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
-  if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 })
+  if (!user) throw AppError.notFound('User not found')
 
   let body: unknown
   try {
     body = await request.json()
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+    throw AppError.badRequest('Invalid JSON body')
   }
   const rawCode = (body as { code?: unknown } | null)?.code
   const code = typeof rawCode === 'string' || typeof rawCode === 'number' ? String(rawCode) : undefined
@@ -70,38 +71,32 @@ export async function POST(request: NextRequest) {
       return buildRateLimitResponse(rateLimitResult)
     }
     if (!code) {
-      return NextResponse.json({ error: '2FA code required' }, { status: 401 })
+      throw AppError.unauthorized('2FA code required')
     }
     const twoFactor = verifyTwoFactorForRequest(user, code)
     if (!twoFactor.ok) {
-      return NextResponse.json({ error: twoFactor.error }, { status: twoFactor.status })
+      throw new AppError(twoFactor.status, 'TWO_FACTOR_FAILED', twoFactor.error)
     }
   }
 
   const parsed = addBankAccountSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Invalid request body', details: parsed.error.flatten().fieldErrors },
-      { status: 400 }
-    )
+    throw new AppError(400, 'VALIDATION_FAILED', 'Invalid request body',
+      parsed.error.flatten().fieldErrors as Record<string, unknown>)
   }
   const { bankCode, accountNumber } = parsed.data
 
   const bankName = BANKS[bankCode]
   if (!bankName) {
-    return NextResponse.json({ error: 'Invalid bank code' }, { status: 400 })
+    throw AppError.badRequest('Invalid bank code')
   }
 
   const verification = await verifyNigerianBankAccount(accountNumber, bankCode)
 
   if (!verification.valid) {
-    return NextResponse.json(
-      {
-        error: verification.error || 'Account verification failed',
-        details: 'Please verify your account number and bank are correct',
-      },
-      { status: 400 }
-    )
+    throw new AppError(400, 'ACCOUNT_VERIFICATION_FAILED',
+      verification.error || 'Account verification failed',
+      { hint: 'Please verify your account number and bank are correct' })
   }
 
   // Check for existing account
@@ -110,10 +105,7 @@ export async function POST(request: NextRequest) {
   })
 
   if (existing) {
-    return NextResponse.json(
-      { error: 'This bank account is already linked to your profile' },
-      { status: 409 }
-    )
+    throw AppError.conflict('This bank account is already linked to your profile')
   }
 
   const isFirst = (await prisma.bankAccount.count({ where: { userId: user.id } })) === 0
@@ -131,4 +123,4 @@ export async function POST(request: NextRequest) {
   })
 
   return NextResponse.json(bankAccount, { status: 201 })
-}
+})

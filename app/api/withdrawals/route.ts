@@ -20,6 +20,7 @@ import { initiateOfframp } from "@/lib/offramp";
 import { debitDelegatedUSDC, getAccountBalance } from "@/lib/stellar";
 import { reserveWithdrawalInTransaction } from "@/lib/withdrawal-ledger";
 import { parsePositiveMoney } from "@/lib/money";
+import { AppError, withApiErrors } from "@/lib/app-error";
 import { killSwitchGuard, KILL_SWITCH_KEYS } from "@/lib/kill-switch";
 
 // Idempotency cache: a duplicate submission with the same key is a no-op.
@@ -67,7 +68,7 @@ async function deductStellarUSDC(
   return { success: true, txHash: result.hash, status: result.status };
 }
 
-export async function GET(request: NextRequest) {
+export const GET = withApiErrors(async (request: NextRequest) => {
   const authToken = request.headers
     .get("authorization")
     ?.replace("Bearer ", "");
@@ -108,6 +109,8 @@ export async function GET(request: NextRequest) {
     take: limit + 1,
   });
 
+  return NextResponse.json({ withdrawals });
+});
   const hasMore = rows.length > limit;
   const withdrawals = hasMore ? rows.slice(0, limit) : rows;
   const last = withdrawals[withdrawals.length - 1];
@@ -118,15 +121,18 @@ export async function GET(request: NextRequest) {
   });
 }
 
+export const POST = withApiErrors(async (request: NextRequest) => {
 export async function POST(request: NextRequest) {
   const requestId = request.headers.get("x-request-id");
   const authHeader = request.headers.get("authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    throw AppError.unauthorized();
     return apiError(401, API_ERROR_CODES.UNAUTHORIZED, "Unauthorized");
   }
   const authToken = authHeader.replace("Bearer ", "");
   const claims = await verifyAuthToken(authToken);
   if (!claims) {
+    throw AppError.unauthorized();
     return apiError(401, API_ERROR_CODES.UNAUTHORIZED, "Unauthorized");
   }
 
@@ -135,6 +141,7 @@ export async function POST(request: NextRequest) {
     include: { wallet: true, kycApplication: true, sanctionsScreening: true },
   });
   if (!user) {
+    throw AppError.notFound("User not found");
     return apiError(404, API_ERROR_CODES.NOT_FOUND, "User not found");
   }
 
@@ -151,6 +158,7 @@ export async function POST(request: NextRequest) {
 
   // Check sanctions screening status before releasing payout
   if (!user.sanctionsScreening) {
+    throw new AppError(403, "SANCTIONS_REQUIRED", "Sanctions screening required");
     return apiError(
       403,
       "SANCTIONS_REQUIRED",
@@ -162,6 +170,13 @@ export async function POST(request: NextRequest) {
     user.sanctionsScreening.status === "flagged" ||
     user.sanctionsScreening.status === "under_review"
   ) {
+    throw new AppError(403, "SANCTIONS_BLOCKED", "Withdrawal rejected due to sanctions screening status", {
+      status: user.sanctionsScreening.status,
+    });
+  }
+
+  if (user.sanctionsScreening.status !== "clear") {
+    throw new AppError(403, "SANCTIONS_NOT_CLEAR", "Sanctions screening clearance required");
     return apiError(
       403,
       "SANCTIONS_BLOCKED",
@@ -180,6 +195,23 @@ export async function POST(request: NextRequest) {
 
   // Check KYC approval status before allowing withdrawal
   if (!user.kycApplication) {
+    throw new AppError(403, "KYC_NOT_FOUND", "KYC application not found");
+  }
+
+  if (user.kycApplication.status === "pending") {
+    throw new AppError(403, "KYC_PENDING", "KYC application is pending review");
+  }
+
+  if (user.kycApplication.status === "rejected") {
+    throw new AppError(403, "KYC_REJECTED", "KYC application was rejected");
+  }
+
+  if (user.kycApplication.status !== "approved") {
+    throw new AppError(403, "KYC_INVALID_STATUS", "KYC approval required for withdrawals");
+  }
+
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+    throw AppError.badRequest("Invalid amount");
     return apiError(403, "KYC_NOT_FOUND", "KYC application not found");
   }
 
@@ -224,6 +256,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(cached, { status: 200 });
     }
     if (pendingIdempotencyKeys.has(cacheKey)) {
+      throw AppError.conflict("Withdrawal already in progress");
       return apiError(
         409,
         API_ERROR_CODES.CONFLICT,
@@ -268,6 +301,11 @@ export async function POST(request: NextRequest) {
         return buildRateLimitResponse(rateLimitResult);
       }
       if (!code) {
+        throw AppError.unauthorized("2FA code required");
+      }
+      const twoFactor = verifyTwoFactorForRequest(user, code);
+      if (!twoFactor.ok) {
+        throw new AppError(twoFactor.status, "TWO_FACTOR_FAILED", twoFactor.error);
         return apiError(
           401,
           API_ERROR_CODES.UNAUTHORIZED,
@@ -284,6 +322,11 @@ export async function POST(request: NextRequest) {
       where: { id: bankAccountId, userId: user.id },
     });
     if (!bankAccount) {
+      throw AppError.badRequest("Invalid bank account");
+    }
+
+    if (!user.wallet) {
+      throw AppError.badRequest("Wallet required");
       return apiError(
         400,
         API_ERROR_CODES.BAD_REQUEST,
@@ -306,6 +349,7 @@ export async function POST(request: NextRequest) {
     // Validate once as money; the ledger reservation re-validates the Decimal.
     const ledgerAmount = parsePositiveMoney(amount);
     if (!ledgerAmount) {
+      throw AppError.badRequest("Invalid amount");
       return apiError(
         400,
         API_ERROR_CODES.BAD_REQUEST,
@@ -339,6 +383,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (!transaction) {
+      throw AppError.badRequest("Insufficient balance");
       return apiError(
         400,
         API_ERROR_CODES.BAD_REQUEST,
@@ -360,6 +405,9 @@ export async function POST(request: NextRequest) {
       deductionTxHash = deduction.txHash;
     } catch (error: any) {
       const status = error?.type === "insufficient_funds" ? 400 : 502;
+      throw new AppError(
+        status,
+        status === 400 ? "INSUFFICIENT_FUNDS" : "UPSTREAM_ERROR",
       return apiError(
         status,
         status === 400 ? "INSUFFICIENT_FUNDS" : "STELLAR_DEBIT_FAILED",
@@ -379,6 +427,8 @@ export async function POST(request: NextRequest) {
         },
       }, { requestId: requestId ?? undefined });
     } catch (error: any) {
+      logError(error, { context: "Off-ramp initiation failed:" });
+      throw new AppError(500, "UPSTREAM_ERROR", error.message || "Withdrawal provider error");
       logError(error, { context: "Off-ramp initiation failed:", requestId });
       return NextResponse.json(
         { error: error.message || "Withdrawal provider error" },
@@ -430,4 +480,4 @@ export async function POST(request: NextRequest) {
       pendingIdempotencyKeys.delete(cacheKey);
     }
   }
-}
+});

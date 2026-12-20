@@ -1,6 +1,7 @@
 import { dirname } from "path";
 import { fileURLToPath } from "url";
 import { FlatCompat } from "@eslint/eslintrc";
+import jsxA11y from "eslint-plugin-jsx-a11y";
 import moneyModelsLibOnly from "./eslint-rules/money-models-lib-only.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -9,6 +10,17 @@ const __dirname = dirname(__filename);
 const compat = new FlatCompat({
   baseDirectory: __dirname,
 });
+
+// All jsx-a11y recommended rules enforced at error level for UI code.
+// eslint-config-next already registers the plugin; this block guarantees the
+// recommended set fails lint instead of warning.
+const jsxA11yRecommended = jsxA11y.flatConfigs.recommended;
+const jsxA11yErrorRules = Object.fromEntries(
+  Object.keys(jsxA11yRecommended.rules ?? {}).map((rule) => [
+    rule,
+    "error",
+  ]),
+);
 
 const eslintConfig = [
   {

@@ -124,6 +124,22 @@ Vitest is configured to run tests matching the following include patterns (`vite
 
 All new and existing unit/integration tests must reside within one of these paths (`tests/`, `app/`, or `lib/`) using the `.test.ts` naming convention. Test files placed outside these configured globs are not executed by the CI test runner and will fail the repository test guard check.
 
+## ♿ Accessibility Checklist
+
+`eslint-plugin-jsx-a11y` recommended rules run at **error** level on all files
+under `app/` and `components/` (see `eslint.config.mjs`). The public pay page
+(`app/pay/[invoiceId]`) additionally has axe-core coverage in
+`page.a11y.test.tsx` for the loading, ready, error, and success states.
+
+When touching UI code, verify:
+
+- [ ] Interactive elements are real `<button>`/`<a>` (or have correct roles) and are keyboard reachable
+- [ ] Icon-only controls have an accessible name (`aria-label` or visible text); decorative icons are `aria-hidden="true"`
+- [ ] Status changes move focus to the new state (see `stateHeadingRef` pattern in the pay page) or use `aria-live` regions
+- [ ] Color is never the only signal for errors/success — pair with text or icons
+- [ ] Form inputs have associated `<label>`s or `aria-label`s
+- [ ] New public-facing states get an axe check in the relevant `*.a11y.test.tsx`
+
 ## 🔍 Pull Request Guidelines
 
 ### Before Submitting
