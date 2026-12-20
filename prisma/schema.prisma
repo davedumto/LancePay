@@ -108,6 +108,7 @@ model User {
   snippets                          Snippet[]
   digestEmailSettings               DigestEmailSettings?
   loginNotificationSettings         LoginNotificationSettings?
+  idempotencyRecords                IdempotencyRecord[]
   recoveryPhoneVerifications        RecoveryPhoneVerification[]
   refundOverrides                   RefundOverride[]
   projects                          Project[]
@@ -2395,4 +2396,24 @@ model PushSubscription {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// Durable idempotency claim for money-moving POST handlers
+/// (see lib/idempotency.ts). One row per (userId, scope, key); the unique
+/// constraint is what makes concurrent claims safe across instances.
+model IdempotencyRecord {
+  id             String   @id @default(uuid())
+  userId         String
+  scope          String   @db.VarChar(120)
+  key            String   @db.VarChar(255)
+  requestHash    String   @db.VarChar(64)
+  status         String   @default("processing") @db.VarChar(20)
+  responseStatus Int?
+  responseBody   Json?
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, scope, key])
+  @@index([createdAt])
 }

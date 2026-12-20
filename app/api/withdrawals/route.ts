@@ -20,6 +20,20 @@ import { initiateOfframp } from "@/lib/offramp";
 import { debitDelegatedUSDC, getAccountBalance } from "@/lib/stellar";
 import { reserveWithdrawalInTransaction } from "@/lib/withdrawal-ledger";
 import { parsePositiveMoney } from "@/lib/money";
+import {
+  claimIdempotency,
+  completeIdempotency,
+  releaseIdempotency,
+  hashIdempotencyBody,
+  __clearIdempotencyCache,
+  type IdempotencyClaim,
+} from "@/lib/idempotency";
+
+// Idempotency: claims go through the shared helper in lib/idempotency.ts
+// (IdempotencyRecord + in-process layer). The `idempotencyKey` unique column
+// on Transaction remains the durable money guard (looked up below); the
+// helper additionally replays the stored response for exact repeats and
+// rejects key reuse with a different body.
 import { AppError, withApiErrors } from "@/lib/app-error";
 import { killSwitchGuard, KILL_SWITCH_KEYS } from "@/lib/kill-switch";
 
@@ -35,8 +49,7 @@ const seenIdempotencyKeys = new Map<
 const pendingIdempotencyKeys = new Set<string>();
 
 export function __clearWithdrawalIdempotencyCache() {
-  seenIdempotencyKeys.clear();
-  pendingIdempotencyKeys.clear();
+  __clearIdempotencyCache();
 }
 
 // Debits USDC from the user's self-custody Stellar wallet using the
@@ -246,15 +259,37 @@ export async function POST(request: NextRequest) {
   // Idempotency: a duplicate submission carrying the same key is a no-op.
   // Covers rapid double-clicks / network retries that would otherwise fire
   // two concurrent POSTs and create two real bank payouts.
-  const cacheKey =
-    typeof idempotencyKey === "string" && idempotencyKey.length > 0
-      ? `${user.id}:${idempotencyKey}`
-      : null;
-  if (cacheKey) {
-    const cached = seenIdempotencyKeys.get(cacheKey);
-    if (cached) {
-      return NextResponse.json(cached, { status: 200 });
+  const hasIdempotencyKey =
+    typeof idempotencyKey === "string" && idempotencyKey.length > 0;
+  // Hash only the money-relevant fields — the 2FA `code` legitimately
+  // differs between an original request and its retry.
+  const __idemClaim: IdempotencyClaim | null = hasIdempotencyKey
+    ? {
+        userId: user.id,
+        scope: "POST /api/withdrawals",
+        key: idempotencyKey,
+        requestHash: hashIdempotencyBody({
+          amount,
+          bankAccountId,
+          idempotencyKey,
+        }),
+      }
+    : null;
+  if (__idemClaim) {
+    const __idem = await claimIdempotency(__idemClaim);
+    if (__idem.kind === "replay") {
+      return NextResponse.json(__idem.body, { status: __idem.status });
     }
+    if (__idem.kind === "mismatch") {
+      return NextResponse.json(
+        { error: "Idempotency key was already used with a different request body" },
+        { status: 409 },
+      );
+    }
+    if (__idem.kind === "in-progress") {
+      return NextResponse.json(
+        { error: "Withdrawal already in progress" },
+        { status: 409 },
     if (pendingIdempotencyKeys.has(cacheKey)) {
       throw AppError.conflict("Withdrawal already in progress");
       return apiError(
@@ -263,10 +298,6 @@ export async function POST(request: NextRequest) {
         "Withdrawal already in progress",
       );
     }
-    // Claim the key synchronously (no await between the check above and
-    // this add) so a concurrent double-submit cannot slip through.
-    // The outer finally below releases the claim on every exit path.
-    pendingIdempotencyKeys.add(cacheKey);
     try {
       const existing = await (prisma.transaction as any).findUnique?.({
         where: { idempotencyKey },
@@ -277,14 +308,13 @@ export async function POST(request: NextRequest) {
           transactionId: existing.id,
           status: existing.status,
         };
-        seenIdempotencyKeys.set(cacheKey, payload);
-        pendingIdempotencyKeys.delete(cacheKey);
+        await completeIdempotency(__idemClaim, { status: 200, body: payload });
         return NextResponse.json(payload, { status: 200 });
       }
     } catch {
       // Ignore lookup failures (e.g. column not yet migrated in some
       // environments, or prisma mock without findUnique in older tests);
-      // the in-memory claim above still dedups within this instance.
+      // the idempotency claim above still dedups within this instance.
     }
   }
 
@@ -471,13 +501,18 @@ export async function POST(request: NextRequest) {
       status: finalTransaction.status,
     };
     responseStatus = 201;
-    if (cacheKey) {
-      seenIdempotencyKeys.set(cacheKey, responsePayload);
+    if (__idemClaim && responsePayload) {
+      await completeIdempotency(__idemClaim, {
+        status: responseStatus,
+        body: responsePayload,
+      });
     }
     return NextResponse.json(responsePayload, { status: responseStatus });
   } finally {
-    if (cacheKey) {
-      pendingIdempotencyKeys.delete(cacheKey);
+    // Release the claim on every exit that did not complete a response so
+    // genuine retries (validation failures, provider errors) can proceed.
+    if (__idemClaim && !responsePayload) {
+      await releaseIdempotency(__idemClaim);
     }
   }
 });

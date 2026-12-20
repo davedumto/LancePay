@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { sendPaymentReceivedEmail, sendAdminAlertEmail } from "@/lib/email";
 import { logger } from "@/lib/logger";
 import { verifyMoonPaySignatureV2 } from "@/lib/moonpay-signature";
+import { canTransitionInvoice } from "@/lib/invoice-status";
 import { killSwitchGuard, KILL_SWITCH_KEYS } from "@/lib/kill-switch";
 
 const DEFAULT_SIGNATURE_TOLERANCE_SECONDS = 300;
@@ -82,6 +83,12 @@ export async function POST(request: NextRequest) {
     });
 
     if (!invoice || invoice.status === "paid")
+      return NextResponse.json({ received: true });
+
+    // Only open invoices may transition to paid; anything else (cancelled,
+    // voided, bad_debt) is acknowledged without mutation per the lifecycle
+    // contract in docs/INVOICE_LIFECYCLE.md.
+    if (!canTransitionInvoice(invoice.status, "paid"))
       return NextResponse.json({ received: true });
 
     // Validate amount and currency

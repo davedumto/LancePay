@@ -3,6 +3,14 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import {
+  claimIdempotency,
+  completeIdempotency,
+  releaseIdempotency,
+  hashIdempotencyBody,
+  type IdempotencyClaim,
+} from '@/lib/idempotency'
+
 import { parsePositiveMoney } from '@/lib/money'
 
 async function authenticate(request: NextRequest) {
@@ -60,6 +68,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  let __idemClaim: IdempotencyClaim | null = null
   try {
     const { id: invoiceId } = await params
     const auth = await authenticate(request)
@@ -72,6 +81,33 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 
+    // Shared idempotency: repeat submissions with the same key replay the
+    // stored response; a different body under the same key is a 409.
+    const __idemKey = request.headers.get('idempotency-key') ?? (body as any)?.idempotencyKey
+    if (typeof __idemKey === 'string' && __idemKey.length > 0) {
+      __idemClaim = {
+        userId: auth.user!.id,
+        scope: 'POST /api/invoices/[id]/refunds',
+        key: __idemKey,
+        requestHash: hashIdempotencyBody(body),
+      }
+      const __idem = await claimIdempotency(__idemClaim)
+      if (__idem.kind === 'replay') {
+        return NextResponse.json(__idem.body, { status: __idem.status })
+      }
+      if (__idem.kind === 'mismatch') {
+        return NextResponse.json(
+          { error: 'Idempotency key was already used with a different request body' },
+          { status: 409 },
+        )
+      }
+      if (__idem.kind === 'in-progress') {
+        return NextResponse.json(
+          { error: 'A request with this idempotency key is already in progress' },
+          { status: 409 },
+        )
+      }
+    }
     const payload = (body ?? {}) as Record<string, unknown>
     const amount = parsePositiveMoney(payload.amount)
     if (!amount) {
@@ -135,8 +171,15 @@ export async function POST(
       )
     }
 
-    return NextResponse.json({ refund: serializeRefund(result.refund) }, { status: 201 })
+    const __idemResponse = { refund: serializeRefund(result.refund) }
+    if (__idemClaim) {
+      await completeIdempotency(__idemClaim, { status: 201, body: __idemResponse })
+    }
+    return NextResponse.json(__idemResponse, { status: 201 })
   } catch (error) {
+    if (__idemClaim) {
+      await releaseIdempotency(__idemClaim)
+    }
     logger.error({ err: error }, 'POST /api/invoices/[id]/refunds error')
     return NextResponse.json({ error: 'Failed to issue refund' }, { status: 500 })
   }
