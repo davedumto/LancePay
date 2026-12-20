@@ -388,6 +388,27 @@ export function AuthButton() {
 ```
 
 
+### Rate limit policies
+
+`lib/rate-limit.ts` enforces per-IP sliding-window policies in middleware.
+429 responses carry `Retry-After`, `X-RateLimit-*` headers and a stable
+`code: "RATE_LIMITED"` body field. Limits are env-configurable (requests per
+minute; invalid or missing values fall back to the defaults):
+
+| Policy | Paths | Default | Env override |
+|--------|-------|---------|--------------|
+| `api-pay` | `/api/pay*` | 60/min | `RATE_LIMIT_PAY_PER_MINUTE` |
+| `api-auth` | `/api/auth*` | 30/min | `RATE_LIMIT_AUTH_PER_MINUTE` |
+| `api-withdrawals` | `/api/withdrawals*` | 20/min | `RATE_LIMIT_WITHDRAWALS_PER_MINUTE` |
+| `api-bank-accounts` | `/api/bank-accounts*` | 30/min | `RATE_LIMIT_BANK_ACCOUNTS_PER_MINUTE` |
+| `api-webhooks` | `POST /api/webhooks/*` | 240/min | `RATE_LIMIT_WEBHOOKS_PER_MINUTE` |
+
+The store is in-process (`globalThis`), so limits are per serverless instance;
+treat them as abuse dampeners, not exact quotas. Route-level limiters
+(`RouteRateLimiter`) share the same store for finer-grained keys such as
+per-user limits inside handlers.
+
+### Upstash Redis Usage
 
 The app does **not** use a Redis client. Rate limiting and short-lived caching
 are handled by in-process stores:

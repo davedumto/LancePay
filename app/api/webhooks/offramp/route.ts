@@ -3,6 +3,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { Resend } from 'resend';
+import { timingSafeEqual } from '@/lib/crypto'
+import {
+  isPayloadTooLarge,
+  payloadTooLargeResponse,
+  readTextBody,
+  WEBHOOK_MAX_BODY_BYTES,
+} from '@/lib/request-body';
 import { timingSafeEqual } from '@/lib/crypto';
 import { ADMIN_EMAILS } from '@/lib/authorization';
 
@@ -13,7 +20,12 @@ export async function POST(req: NextRequest) {
   try {
     const resend = new Resend(process.env.RESEND_API_KEY);
     // 1. Get raw body for signature verification (critical — never use JSON.parse first)
-    rawBody = await req.text();
+    try {
+      rawBody = await readTextBody(req, WEBHOOK_MAX_BODY_BYTES);
+    } catch (error) {
+      if (isPayloadTooLarge(error)) return payloadTooLargeResponse();
+      throw error;
+    }
 
     const signature = req.headers.get('x-yc-signature');
     const secret = process.env.OFFRAMP_WEBHOOK_SECRET;

@@ -185,6 +185,7 @@ describe('middleware / route-limiter parity', () => {
       resetAt: Date.now() + 60_000,
     })).toEqual({
       error: expect.any(String),
+      code: 'RATE_LIMITED',
       limit: 30,
       remaining: 0,
       resetAt: expect.any(String),
@@ -235,5 +236,168 @@ describe('KYC limiter configurations', () => {
     }
     expect(kycStatusLimiter.check(id).allowed).toBe(false)
     kycStatusLimiter.reset(id)
+  })
+})
+
+describe('money-path and webhook rate-limit policies', () => {
+  function request(path: string, method: string, ip: string) {
+    return new NextRequest(`http://localhost${path}`, {
+      method,
+      headers: { 'x-real-ip': ip },
+    })
+  }
+
+  function uniqueIp() {
+    return `198.51.100.${Math.floor(Math.random() * 200) + 1}`
+  }
+
+  const policies = [
+    {
+      id: 'api-withdrawals',
+      path: '/api/withdrawals',
+      method: 'POST',
+      defaultLimit: 20,
+      envVar: 'RATE_LIMIT_WITHDRAWALS_PER_MINUTE',
+    },
+    {
+      id: 'api-bank-accounts',
+      path: '/api/bank-accounts',
+      method: 'POST',
+      defaultLimit: 30,
+      envVar: 'RATE_LIMIT_BANK_ACCOUNTS_PER_MINUTE',
+    },
+    {
+      id: 'api-webhooks',
+      path: '/api/webhooks/moonpay',
+      method: 'POST',
+      defaultLimit: 240,
+      envVar: 'RATE_LIMIT_WEBHOOKS_PER_MINUTE',
+    },
+  ] as const
+
+  for (const policy of policies) {
+    it(`${policy.id} allows requests under the limit then returns a stable 429`, async () => {
+      const ip = uniqueIp()
+
+      let last: ReturnType<typeof checkRequestRateLimit> = null
+      for (let i = 0; i < policy.defaultLimit; i++) {
+        last = checkRequestRateLimit(request(policy.path, policy.method, ip))
+        expect(last?.allowed).toBe(true)
+        expect(last?.policyId).toBe(policy.id)
+      }
+
+      const blocked = checkRequestRateLimit(request(policy.path, policy.method, ip))
+      expect(blocked?.allowed).toBe(false)
+      expect(blocked?.policyId).toBe(policy.id)
+
+      // The middleware entry point emits 429 + Retry-After + stable code.
+      const res = middleware(request(policy.path, policy.method, ip))
+      expect(res.status).toBe(429)
+      expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(0)
+      expect(res.headers.get('X-RateLimit-Policy')).toBe(policy.id)
+      const body = await res.json()
+      expect(body.code).toBe('RATE_LIMITED')
+      expect(body.limit).toBe(policy.defaultLimit)
+    })
+
+    it(`${policy.id} resets after the window expires`, () => {
+      vi.useFakeTimers()
+      try {
+        const ip = uniqueIp()
+        const start = new Date('2026-01-01T00:00:00Z').getTime()
+        vi.setSystemTime(start)
+
+        const limiter = new RouteRateLimiter({
+          id: policy.id,
+          maxRequests: 2,
+          windowMs: 60_000,
+        })
+        limiter.check(ip)
+        limiter.check(ip)
+        expect(limiter.check(ip).allowed).toBe(false)
+
+        // Same instant: still blocked. Past the window: allowed again.
+        expect(limiter.check(ip).allowed).toBe(false)
+        vi.setSystemTime(start + 60_001)
+        expect(limiter.check(ip).allowed).toBe(true)
+        limiter.reset(ip)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  }
+
+  it('bank-accounts policy covers nested paths like /api/bank-accounts/add', () => {
+    const ip = uniqueIp()
+    const result = checkRequestRateLimit(
+      request('/api/bank-accounts/add', 'POST', ip)
+    )
+    expect(result?.policyId).toBe('api-bank-accounts')
+    expect(result?.allowed).toBe(true)
+  })
+
+  it('webhook policy only applies to POST ingress', () => {
+    const ip = uniqueIp()
+    expect(
+      checkRequestRateLimit(request('/api/webhooks/moonpay', 'GET', ip))
+    ).toBeNull()
+    expect(
+      checkRequestRateLimit(request('/api/webhooks/moonpay', 'POST', ip))?.policyId
+    ).toBe('api-webhooks')
+  })
+
+  it('unrelated API paths are not matched by the new policies', () => {
+    const ip = uniqueIp()
+    expect(
+      checkRequestRateLimit(request('/api/invoices', 'POST', ip))
+    ).toBeNull()
+  })
+
+  it('policy limits are configurable via environment variables', async () => {
+    const envBackup = process.env.RATE_LIMIT_WITHDRAWALS_PER_MINUTE
+    process.env.RATE_LIMIT_WITHDRAWALS_PER_MINUTE = '3'
+    vi.resetModules()
+    try {
+      const fresh = await import('@/lib/rate-limit')
+      const ip = uniqueIp()
+      for (let i = 0; i < 3; i++) {
+        expect(
+          fresh.checkRequestRateLimit(request('/api/withdrawals', 'POST', ip))?.allowed
+        ).toBe(true)
+      }
+      const blocked = fresh.checkRequestRateLimit(
+        request('/api/withdrawals', 'POST', ip)
+      )
+      expect(blocked?.allowed).toBe(false)
+      expect(blocked?.limit).toBe(3)
+    } finally {
+      if (envBackup === undefined) {
+        delete process.env.RATE_LIMIT_WITHDRAWALS_PER_MINUTE
+      } else {
+        process.env.RATE_LIMIT_WITHDRAWALS_PER_MINUTE = envBackup
+      }
+      vi.resetModules()
+    }
+  })
+
+  it('invalid env values fall back to the safe default', async () => {
+    const envBackup = process.env.RATE_LIMIT_BANK_ACCOUNTS_PER_MINUTE
+    process.env.RATE_LIMIT_BANK_ACCOUNTS_PER_MINUTE = 'not-a-number'
+    vi.resetModules()
+    try {
+      const fresh = await import('@/lib/rate-limit')
+      const ip = uniqueIp()
+      const result = fresh.checkRequestRateLimit(
+        request('/api/bank-accounts', 'POST', ip)
+      )
+      expect(result?.limit).toBe(30)
+    } finally {
+      if (envBackup === undefined) {
+        delete process.env.RATE_LIMIT_BANK_ACCOUNTS_PER_MINUTE
+      } else {
+        process.env.RATE_LIMIT_BANK_ACCOUNTS_PER_MINUTE = envBackup
+      }
+      vi.resetModules()
+    }
   })
 })

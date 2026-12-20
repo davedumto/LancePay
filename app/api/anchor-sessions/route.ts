@@ -4,6 +4,12 @@ import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { isSupportedAnchor, SUPPORTED_ANCHORS } from '@/lib/anchors'
 import { initiateSep24Session, SEP24_DIRECTIONS, type Sep24Direction } from '@/lib/sep24'
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  isPayloadTooLarge,
+  payloadTooLargeResponse,
+  readJsonBody,
+} from '@/lib/request-body'
 
 const SESSION_EXPIRY_MINUTES = parseInt(
   process.env.ANCHOR_SESSION_EXPIRY_MINUTES ?? '30'
@@ -112,8 +118,9 @@ export async function POST(request: NextRequest) {
       memo?: string
     }
     try {
-      body = await request.json()
-    } catch {
+      body = await readJsonBody(request, DEFAULT_MAX_BODY_BYTES)
+    } catch (error) {
+      if (isPayloadTooLarge(error)) return payloadTooLargeResponse()
       return NextResponse.json(
         { error: 'Bad Request', message: 'Invalid JSON body' },
         { status: 400 }

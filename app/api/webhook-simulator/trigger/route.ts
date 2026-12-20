@@ -4,6 +4,12 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import {
+  DEFAULT_MAX_BODY_BYTES,
+  isPayloadTooLarge,
+  payloadTooLargeResponse,
+  readJsonBody,
+} from '@/lib/request-body'
 
 const triggerSimulatorSchema = z.object({
   webhookId: z.string().min(1, 'webhookId is required'),
@@ -79,8 +85,9 @@ export async function POST(request: NextRequest) {
 
     let body: unknown
     try {
-      body = await request.json()
-    } catch {
+      body = await readJsonBody(request, DEFAULT_MAX_BODY_BYTES)
+    } catch (error) {
+      if (isPayloadTooLarge(error)) return payloadTooLargeResponse()
       return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 

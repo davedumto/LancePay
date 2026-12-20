@@ -127,6 +127,17 @@ low seconds.
 k6 scripts for `/api/pay` and `/api/withdrawals` live in `scripts/load/`;
 see `docs/LOAD_TESTING.md` for how to run them against a preview
 environment and how to tune rate limits from the results.
+## Snapshot tests
+
+`tests/lib.email.test.ts` snapshots the rendered HTML of every template in `lib/email.ts` (one `toMatchSnapshot()` per exported template). Snapshots live in `tests/__snapshots__/lib.email.test.ts.snap`.
+
+To update snapshots intentionally after a deliberate template change:
+
+```bash
+npx vitest run tests/lib.email.test.ts -u
+```
+
+Review the `.snap` diff before committing — a snapshot change is a rendered-email change and must be approved like any user-facing copy change. Do not update snapshots to silence a failure caused by an unintended regression (for example, missing escaping or a broken link).
 ## End-to-End Tests (Playwright)
 
 `e2e/` contains Playwright specs that drive the real Next.js app against the
