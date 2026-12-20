@@ -5,6 +5,16 @@ import { verifyAuthToken } from "@/lib/auth";
 import { verifyTwoFactorForRequest } from "@/lib/two-factor";
 import { nanoid } from "nanoid";
 import { twoFactorLimiter, buildRateLimitResponse } from "@/lib/rate-limit";
+import {
+  apiError,
+  API_ERROR_CODES,
+} from "@/lib/api-error";
+import {
+  parsePagination,
+  cursorWhere,
+  CURSOR_ORDER_BY,
+  buildNextCursor,
+} from "@/lib/pagination";
 
 import { initiateOfframp } from "@/lib/offramp";
 import { debitDelegatedUSDC, getAccountBalance } from "@/lib/stellar";
@@ -64,25 +74,52 @@ export const GET = withApiErrors(async (request: NextRequest) => {
     ?.replace("Bearer ", "");
   const claims = await verifyAuthToken(authToken || "");
   if (!claims) {
-    throw AppError.unauthorized();
+    return apiError(401, API_ERROR_CODES.UNAUTHORIZED, "Unauthorized");
   }
 
   const user = await prisma.user.findUnique({
     where: { privyId: claims.userId },
   });
   if (!user) {
-    throw AppError.notFound("User not found");
+    return apiError(404, API_ERROR_CODES.NOT_FOUND, "User not found");
   }
 
-  const withdrawals = await prisma.transaction.findMany({
-    where: { userId: user.id, type: "withdrawal" },
+  const pagination = parsePagination(request.nextUrl.searchParams);
+  if (!pagination.ok) {
+    return apiError(
+      400,
+      pagination.reason === "invalid_cursor"
+        ? API_ERROR_CODES.INVALID_CURSOR
+        : API_ERROR_CODES.INVALID_LIMIT,
+      pagination.reason === "invalid_cursor"
+        ? "Invalid cursor"
+        : "Invalid limit",
+    );
+  }
+  const { limit, cursor } = pagination.params;
+
+  const rows = await prisma.transaction.findMany({
+    where: {
+      userId: user.id,
+      type: "withdrawal",
+      ...(cursor ? cursorWhere(cursor) : {}),
+    },
     include: { bankAccount: true },
-    orderBy: { createdAt: "desc" },
-    take: 50,
+    orderBy: [...CURSOR_ORDER_BY],
+    take: limit + 1,
   });
 
   return NextResponse.json({ withdrawals });
 });
+  const hasMore = rows.length > limit;
+  const withdrawals = hasMore ? rows.slice(0, limit) : rows;
+  const last = withdrawals[withdrawals.length - 1];
+
+  return NextResponse.json({
+    withdrawals,
+    nextCursor: buildNextCursor(last, hasMore),
+  });
+}
 
 export const POST = withApiErrors(async (request: NextRequest) => {
 export async function POST(request: NextRequest) {
@@ -90,11 +127,13 @@ export async function POST(request: NextRequest) {
   const authHeader = request.headers.get("authorization");
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     throw AppError.unauthorized();
+    return apiError(401, API_ERROR_CODES.UNAUTHORIZED, "Unauthorized");
   }
   const authToken = authHeader.replace("Bearer ", "");
   const claims = await verifyAuthToken(authToken);
   if (!claims) {
     throw AppError.unauthorized();
+    return apiError(401, API_ERROR_CODES.UNAUTHORIZED, "Unauthorized");
   }
 
   const user = await prisma.user.findUnique({
@@ -103,6 +142,7 @@ export async function POST(request: NextRequest) {
   });
   if (!user) {
     throw AppError.notFound("User not found");
+    return apiError(404, API_ERROR_CODES.NOT_FOUND, "User not found");
   }
 
   const killSwitch = await killSwitchGuard(KILL_SWITCH_KEYS.withdrawals);
@@ -119,6 +159,11 @@ export async function POST(request: NextRequest) {
   // Check sanctions screening status before releasing payout
   if (!user.sanctionsScreening) {
     throw new AppError(403, "SANCTIONS_REQUIRED", "Sanctions screening required");
+    return apiError(
+      403,
+      "SANCTIONS_REQUIRED",
+      "Sanctions screening required",
+    );
   }
 
   if (
@@ -132,6 +177,20 @@ export async function POST(request: NextRequest) {
 
   if (user.sanctionsScreening.status !== "clear") {
     throw new AppError(403, "SANCTIONS_NOT_CLEAR", "Sanctions screening clearance required");
+    return apiError(
+      403,
+      "SANCTIONS_BLOCKED",
+      "Withdrawal rejected due to sanctions screening status",
+      { status: user.sanctionsScreening.status },
+    );
+  }
+
+  if (user.sanctionsScreening.status !== "clear") {
+    return apiError(
+      403,
+      "SANCTIONS_NOT_CLEAR",
+      "Sanctions screening clearance required",
+    );
   }
 
   // Check KYC approval status before allowing withdrawal
@@ -153,6 +212,35 @@ export async function POST(request: NextRequest) {
 
   if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
     throw AppError.badRequest("Invalid amount");
+    return apiError(403, "KYC_NOT_FOUND", "KYC application not found");
+  }
+
+  if (user.kycApplication.status === "pending") {
+    return apiError(
+      403,
+      "KYC_PENDING",
+      "KYC application is pending review",
+    );
+  }
+
+  if (user.kycApplication.status === "rejected") {
+    return apiError(403, "KYC_REJECTED", "KYC application was rejected");
+  }
+
+  if (user.kycApplication.status !== "approved") {
+    return apiError(
+      403,
+      "KYC_INVALID_STATUS",
+      "KYC approval required for withdrawals",
+    );
+  }
+
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) {
+    return apiError(
+      400,
+      API_ERROR_CODES.BAD_REQUEST,
+      "Invalid amount",
+    );
   }
 
   // Idempotency: a duplicate submission carrying the same key is a no-op.
@@ -169,6 +257,11 @@ export async function POST(request: NextRequest) {
     }
     if (pendingIdempotencyKeys.has(cacheKey)) {
       throw AppError.conflict("Withdrawal already in progress");
+      return apiError(
+        409,
+        API_ERROR_CODES.CONFLICT,
+        "Withdrawal already in progress",
+      );
     }
     // Claim the key synchronously (no await between the check above and
     // this add) so a concurrent double-submit cannot slip through.
@@ -213,6 +306,15 @@ export async function POST(request: NextRequest) {
       const twoFactor = verifyTwoFactorForRequest(user, code);
       if (!twoFactor.ok) {
         throw new AppError(twoFactor.status, "TWO_FACTOR_FAILED", twoFactor.error);
+        return apiError(
+          401,
+          API_ERROR_CODES.UNAUTHORIZED,
+          "2FA code required",
+        );
+      }
+      const twoFactor = verifyTwoFactorForRequest(user, code);
+      if (!twoFactor.ok) {
+        return apiError(twoFactor.status, "TWO_FACTOR_FAILED", twoFactor.error);
       }
     }
 
@@ -225,6 +327,15 @@ export async function POST(request: NextRequest) {
 
     if (!user.wallet) {
       throw AppError.badRequest("Wallet required");
+      return apiError(
+        400,
+        API_ERROR_CODES.BAD_REQUEST,
+        "Invalid bank account",
+      );
+    }
+
+    if (!user.wallet) {
+      return apiError(400, API_ERROR_CODES.BAD_REQUEST, "Wallet required");
     }
 
     const balances = await getAccountBalance(user.wallet.address);
@@ -239,6 +350,11 @@ export async function POST(request: NextRequest) {
     const ledgerAmount = parsePositiveMoney(amount);
     if (!ledgerAmount) {
       throw AppError.badRequest("Invalid amount");
+      return apiError(
+        400,
+        API_ERROR_CODES.BAD_REQUEST,
+        "Invalid amount",
+      );
     }
 
     const reference = `wd_${nanoid(10)}`;
@@ -268,6 +384,11 @@ export async function POST(request: NextRequest) {
 
     if (!transaction) {
       throw AppError.badRequest("Insufficient balance");
+      return apiError(
+        400,
+        API_ERROR_CODES.BAD_REQUEST,
+        "Insufficient balance",
+      );
     }
 
     // 1. Deduct USDC from the Stellar wallet before calling the off-ramp API.
@@ -287,6 +408,9 @@ export async function POST(request: NextRequest) {
       throw new AppError(
         status,
         status === 400 ? "INSUFFICIENT_FUNDS" : "UPSTREAM_ERROR",
+      return apiError(
+        status,
+        status === 400 ? "INSUFFICIENT_FUNDS" : "STELLAR_DEBIT_FAILED",
         error.message || "Failed to deduct funds from Stellar wallet",
       );
     }

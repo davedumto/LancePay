@@ -1,4 +1,22 @@
 {
+    "regions": ["iad1"],
+    "functions": {
+        "app/api/cron/**/route.ts": {
+            "maxDuration": 60
+        },
+        "app/api/webhooks/**/route.ts": {
+            "maxDuration": 30
+        },
+        "app/api/invoices/[id]/pdf/route.ts": {
+            "maxDuration": 60
+        },
+        "app/api/routes-b/clients/[id]/statement/pdf/route.ts": {
+            "maxDuration": 60
+        },
+        "app/api/routes-b/invoices/[id]/regenerate-pdf/route.ts": {
+            "maxDuration": 60
+        }
+    },
     "crons": [
         {
             "path": "/api/cron/cancel-overdue-invoices",
