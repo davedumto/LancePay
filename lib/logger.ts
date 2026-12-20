@@ -101,12 +101,95 @@ export const logger = pino({
 export { redact };
 
 /**
- * Returns a pino child logger carrying the request id so route logs can be
- * correlated with the `x-request-id` echoed by middleware and forwarded to
- * outbound provider calls.
+ * Runtime log level.
+ *
+ * `LOG_LEVEL` is read once at cold start, which means a level change only
+ * reaches the instance that handled the request - every other serverless
+ * instance keeps logging at the old level until it recycles. To fix that the
+ * effective level is persisted in the shared `SystemConfig` table and every
+ * instance re-reads it on a short TTL. `setRuntimeLogLevel` writes the row and
+ * applies the level locally so the change propagates to all instances within
+ * one TTL window without a redeploy.
  */
-export function getRequestLogger(requestId?: string | null) {
-  return requestId ? logger.child({ requestId }) : logger;
+
+export const RUNTIME_LOG_LEVELS = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'] as const;
+export type RuntimeLogLevel = (typeof RUNTIME_LOG_LEVELS)[number];
+
+const RUNTIME_LOG_LEVEL_KEY = 'runtime.logLevel';
+const LOG_LEVEL_CACHE_TTL_MS = 15_000;
+
+let runtimeLogLevelCache: { level: string | null; expiresAt: number } = {
+  level: null,
+  expiresAt: 0,
+};
+
+export function getEnvLogLevel(): string {
+  return process.env.LOG_LEVEL || (isDevelopment ? 'debug' : 'info');
+}
+
+export function isRuntimeLogLevel(level: unknown): level is RuntimeLogLevel {
+  return typeof level === 'string' && (RUNTIME_LOG_LEVELS as readonly string[]).includes(level);
+}
+
+/** Apply a level to this instance and refresh the shared cache entry. */
+export function applyRuntimeLogLevel(level: string): void {
+  logger.level = level;
+  runtimeLogLevelCache = { level, expiresAt: Date.now() + LOG_LEVEL_CACHE_TTL_MS };
+}
+
+/**
+ * Effective level for this instance: the persisted runtime override when one
+ * exists and is fresh, otherwise `LOG_LEVEL`/the environment default. DB
+ * failures degrade to the env level so logging never breaks a request.
+ */
+export async function getEffectiveLogLevel(): Promise<string> {
+  if (runtimeLogLevelCache.level && Date.now() < runtimeLogLevelCache.expiresAt) {
+    return runtimeLogLevelCache.level;
+  }
+  if (typeof window !== 'undefined') {
+    return getEnvLogLevel();
+  }
+  try {
+    const { prisma } = await import('./db');
+    const row = await prisma.systemConfig.findUnique({ where: { key: RUNTIME_LOG_LEVEL_KEY } });
+    const level = row && isRuntimeLogLevel(row.value) ? row.value : getEnvLogLevel();
+    runtimeLogLevelCache = { level, expiresAt: Date.now() + LOG_LEVEL_CACHE_TTL_MS };
+    if (logger.level !== level) logger.level = level;
+    return level;
+  } catch {
+    return getEnvLogLevel();
+  }
+}
+
+/**
+ * Persist a new runtime level (shared across instances) and apply it locally.
+ * `changedBy` is stored on the row for audit and mirrored into the structured
+ * log by the caller.
+ */
+export async function setRuntimeLogLevel(level: string, changedBy?: string): Promise<void> {
+  const { prisma } = await import('./db');
+  await prisma.systemConfig.upsert({
+    where: { key: RUNTIME_LOG_LEVEL_KEY },
+    update: { value: level, updatedBy: changedBy ?? null },
+    create: { key: RUNTIME_LOG_LEVEL_KEY, value: level, updatedBy: changedBy ?? null },
+  });
+  applyRuntimeLogLevel(level);
+}
+
+/** Test hook: drop the cached level so the next read hits the store. */
+export function resetRuntimeLogLevelCache(): void {
+  runtimeLogLevelCache = { level: null, expiresAt: 0 };
+}
+
+// Warm the cache on server boot and re-read on the cache TTL so every
+// instance converges on the persisted level without a redeploy. Client
+// bundles skip this entirely (no DB access there).
+if (typeof window === 'undefined') {
+  void getEffectiveLogLevel();
+  const refreshTimer = setInterval(() => {
+    void getEffectiveLogLevel();
+  }, LOG_LEVEL_CACHE_TTL_MS);
+  refreshTimer.unref?.();
 }
 
 /**
