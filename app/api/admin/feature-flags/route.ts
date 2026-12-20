@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
 import { verifyAuthToken } from '@/lib/auth'
 import { isAdmin } from '@/lib/authorization'
+import { invalidateFeatureFlagCache } from '@/lib/feature-flags'
 
 export const EVALUATOR_SUPPORTED_FIELDS = new Set([
   'id',
@@ -172,6 +173,8 @@ export async function POST(request: NextRequest) {
         },
       },
     })
+
+    invalidateFeatureFlagCache(normalizedKey)
 
     logger.info(
       { adminId: admin.id, flagKey: normalizedKey, rulesCount: cohortRules.length },

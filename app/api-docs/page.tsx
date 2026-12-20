@@ -8,7 +8,7 @@ export default function ApiDocsPage() {
   const [spec, setSpec] = useState(null);
 
   useEffect(() => {
-    fetch("/api/swagger")
+    fetch("/api/openapi.json?version=latest")
       .then((res) => res.json())
       .then(setSpec);
   }, []);

@@ -240,6 +240,26 @@ If you hit the limit, split the file.
 
 ---
 
+## API Error Handling
+
+Use `AppError` + `withApiErrors` from `lib/app-error.ts` in route handlers —
+never hand-build `NextResponse.json({ error }, { status })` literals.
+
+```ts
+export const POST = withApiErrors(async (request: NextRequest) => {
+  if (!claims) throw AppError.unauthorized()
+  if (!user) throw AppError.notFound('User not found')
+  throw new AppError(409, 'CONFLICT_CODE', 'message', { details }, { extras })
+})
+```
+
+- Expected failures `throw` an `AppError` (status, machine `code`, message,
+  optional `details`/`extras`). Unexpected exceptions are caught by the
+  wrapper and become a generic `500 { error, code: 'INTERNAL_ERROR' }`.
+- `extras` merges fields at the top level of the error body for backwards
+  compatibility with existing clients.
+- The `error` field stays a string; `code` is additive.
+
 ## Currency & Number Formatting
 
 Use `formatCurrency` / `formatNaira` from `lib/utils.ts` — never hand-roll

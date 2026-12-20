@@ -5,6 +5,7 @@ import { sendPaymentReceivedEmail, sendAdminAlertEmail } from "@/lib/email";
 import { logger } from "@/lib/logger";
 import { verifyMoonPaySignatureV2 } from "@/lib/moonpay-signature";
 import { canTransitionInvoice } from "@/lib/invoice-status";
+import { killSwitchGuard, KILL_SWITCH_KEYS } from "@/lib/kill-switch";
 
 const DEFAULT_SIGNATURE_TOLERANCE_SECONDS = 300;
 
@@ -140,7 +141,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ received: true });
     }
 
-    // Amount and currency match - proceed with payment
+    // Amount and currency match - proceed with payment, unless settlement is
+    // frozen by an engaged kill switch. MoonPay retries non-2xx webhooks, so a
+    // 503 + Retry-After safely defers settlement until the incident resolves.
+    const killSwitch = await killSwitchGuard(KILL_SWITCH_KEYS.moonpay);
+    if (killSwitch) return killSwitch;
+
     const settled = await prisma.$transaction(async (tx: any) => {
       const now = new Date();
 

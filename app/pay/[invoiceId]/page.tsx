@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, use } from 'react'
+import { useState, useEffect, use, useRef } from 'react'
 import { CheckCircle, XCircle, Loader2, CreditCard, Wallet } from 'lucide-react'
 import { useMoonPayWidget } from '@/components/payments/MoonPayWidget'
 
@@ -20,6 +20,7 @@ export default function PaymentPage({ params }: { params: Promise<{ invoiceId: s
   const [status, setStatus] = useState<'loading' | 'ready' | 'paying' | 'success' | 'error'>('loading')
   const [error, setError] = useState('')
   const { openWidget } = useMoonPayWidget()
+  const stateHeadingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
     async function fetchInvoice() {
@@ -36,6 +37,15 @@ export default function PaymentPage({ params }: { params: Promise<{ invoiceId: s
     }
     fetchInvoice()
   }, [invoiceId])
+
+  // Move focus to the state heading whenever the page transitions between
+  // loading / ready / paying / success / error so keyboard and screen-reader
+  // users land on the new state instead of staying on a removed button.
+  useEffect(() => {
+    if (status !== 'loading') {
+      stateHeadingRef.current?.focus()
+    }
+  }, [status])
 
   const handlePay = async () => {
     if (!invoice?.walletAddress) {
@@ -65,8 +75,13 @@ export default function PaymentPage({ params }: { params: Promise<{ invoiceId: s
 
   if (status === 'loading') {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
+      <div
+        className="min-h-screen bg-gray-50 flex items-center justify-center"
+        role="status"
+        aria-live="polite"
+        aria-label="Loading payment details"
+      >
+        <Loader2 className="w-8 h-8 animate-spin text-gray-400" aria-hidden="true" />
       </div>
     )
   }
@@ -75,8 +90,14 @@ export default function PaymentPage({ params }: { params: Promise<{ invoiceId: s
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl shadow-lg p-8 max-w-md w-full text-center">
-          <XCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">Payment Error</h1>
+          <XCircle className="w-16 h-16 text-red-500 mx-auto mb-4" aria-hidden="true" />
+          <h1
+            ref={stateHeadingRef}
+            tabIndex={-1}
+            className="text-2xl font-bold text-gray-900 mb-2 outline-none"
+          >
+            Payment Error
+          </h1>
           <p className="text-gray-600">{error}</p>
         </div>
       </div>
@@ -87,8 +108,14 @@ export default function PaymentPage({ params }: { params: Promise<{ invoiceId: s
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl shadow-lg p-8 max-w-md w-full text-center">
-          <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">Payment Successful!</h1>
+          <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" aria-hidden="true" />
+          <h1
+            ref={stateHeadingRef}
+            tabIndex={-1}
+            className="text-2xl font-bold text-gray-900 mb-2 outline-none"
+          >
+            Payment Successful!
+          </h1>
           <p className="text-gray-600 mb-4">Thank you for your payment of ${invoice?.amount?.toFixed(2)}</p>
           <p className="text-sm text-gray-500">Invoice #{invoiceId}</p>
         </div>
@@ -101,9 +128,15 @@ export default function PaymentPage({ params }: { params: Promise<{ invoiceId: s
       <div className="bg-white rounded-2xl shadow-lg p-8 max-w-md w-full">
         <div className="text-center mb-6">
           <div className="w-16 h-16 bg-gray-900 rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <span className="text-white font-bold text-xl">LP</span>
+            <span className="text-white font-bold text-xl" aria-hidden="true">LP</span>
           </div>
-          <h1 className="text-2xl font-bold text-gray-900">Payment Request</h1>
+          <h1
+            ref={stateHeadingRef}
+            tabIndex={-1}
+            className="text-2xl font-bold text-gray-900 outline-none"
+          >
+            Payment Request
+          </h1>
           <p className="text-gray-600">from {invoice?.freelancerName}</p>
         </div>
 
@@ -127,23 +160,23 @@ export default function PaymentPage({ params }: { params: Promise<{ invoiceId: s
         >
           {status === 'paying' ? (
             <>
-              <Loader2 className="w-5 h-5 animate-spin" />
-              Opening payment...
+              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+              <span>Opening payment...</span>
             </>
           ) : (
             <>
-              <CreditCard className="w-5 h-5" />
-              Pay ${invoice?.amount?.toFixed(2)}
+              <CreditCard className="w-5 h-5" aria-hidden="true" />
+              <span>Pay ${invoice?.amount?.toFixed(2)}</span>
             </>
           )}
         </button>
 
         <div className="mt-4 p-3 bg-blue-50 border border-blue-100 rounded-lg text-sm text-blue-800 text-center">
-          ✨ Hint: Recipient must add a USDC trustline before claiming this balance.
+          <span aria-hidden="true">✨</span> Hint: Recipient must add a USDC trustline before claiming this balance.
         </div>
 
         <div className="mt-4 flex items-center justify-center gap-2 text-xs text-gray-400">
-          <Wallet className="w-4 h-4" />
+          <Wallet className="w-4 h-4" aria-hidden="true" />
           <span>Powered by MoonPay • Secure payment</span>
         </div>
       </div>

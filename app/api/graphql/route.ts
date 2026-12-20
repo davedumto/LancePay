@@ -96,7 +96,7 @@ export async function POST(request: NextRequest) {
 
     if (!rawApiKey) {
       return NextResponse.json(
-        { errors: [{ message: "Unauthorized: API key required" }] },
+        { errors: [{ message: "Unauthorized: API key required", extensions: { code: "UNAUTHENTICATED" } }] },
         { status: 401 },
       );
     }
@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
     const auth = await verifyApiKey(rawApiKey);
     if (!auth) {
       return NextResponse.json(
-        { errors: [{ message: "Unauthorized: Invalid API key" }] },
+        { errors: [{ message: "Unauthorized: Invalid API key", extensions: { code: "UNAUTHENTICATED" } }] },
         { status: 401 },
       );
     }
@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
     const rateCheck = limiter.check(apiKey.id);
     if (!rateCheck.allowed) {
       return NextResponse.json(
-        { errors: [{ message: "Rate limit exceeded for API key" }] },
+        { errors: [{ message: "Rate limit exceeded for API key", extensions: { code: "RATE_LIMITED" } }] },
         { status: 429, headers: { "Retry-After": "60" } },
       );
     }
@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => null);
     if (!body) {
       return NextResponse.json(
-        { errors: [{ message: "Invalid JSON request body" }] },
+        { errors: [{ message: "Invalid JSON request body", extensions: { code: "BAD_USER_INPUT" } }] },
         { status: 400 },
       );
     }
@@ -137,7 +137,7 @@ export async function POST(request: NextRequest) {
       const persisted = await getPersistedQuery(apiKey.id, persistedHash);
       if (!persisted) {
         return NextResponse.json(
-          { errors: [{ message: "PersistedQueryNotFound" }] },
+          { errors: [{ message: "PersistedQueryNotFound", extensions: { code: "PERSISTED_QUERY_NOT_FOUND" } }] },
           { status: 404 },
         );
       }
@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
 
     if (!queryText || typeof queryText !== "string" || !queryText.trim()) {
       return NextResponse.json(
-        { errors: [{ message: "GraphQL query is required" }] },
+        { errors: [{ message: "GraphQL query is required", extensions: { code: "BAD_USER_INPUT" } }] },
         { status: 400 },
       );
     }
@@ -164,6 +164,7 @@ export async function POST(request: NextRequest) {
               message: `Query depth of ${analysis.depth} exceeds maximum allowed depth of ${maxDepth}`,
               depth: analysis.depth,
               maxDepth,
+              extensions: { code: "BAD_USER_INPUT" },
             },
           ],
         },
@@ -179,6 +180,7 @@ export async function POST(request: NextRequest) {
               message: `Query complexity of ${analysis.complexity} exceeds maximum allowed complexity of ${maxComplexity}`,
               complexity: analysis.complexity,
               maxComplexity,
+              extensions: { code: "BAD_USER_INPUT" },
             },
           ],
         },
@@ -204,6 +206,7 @@ export async function POST(request: NextRequest) {
       message: string;
       field: string;
       requiredScope: string;
+      extensions: { code: string };
     }> = [];
     for (const field of analysis.requestedFields) {
       const requiredScope = FIELD_SCOPE_MAP[field];
@@ -212,6 +215,7 @@ export async function POST(request: NextRequest) {
           message: `Forbidden: Missing required scope '${requiredScope}' for field '${field}'`,
           field,
           requiredScope,
+          extensions: { code: "FORBIDDEN" },
         });
       }
     }
@@ -299,7 +303,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ data }, { status: 200 });
   } catch (_error) {
     return NextResponse.json(
-      { errors: [{ message: "Internal Server Error" }] },
+      { errors: [{ message: "Internal Server Error", extensions: { code: "INTERNAL_ERROR" } }] },
       { status: 500 },
     );
   }

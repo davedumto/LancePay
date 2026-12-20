@@ -2,7 +2,7 @@
 
 **Instant international payments for Nigerian freelancers — powered by Stellar and stablecoins.**
 
-LancePay enables freelancers to receive payments from global clients in minutes, not days, with fees under 1%. Blockchain complexity is completely abstracted — users see invoices, balances, and bank withdrawals, nothing else.
+LancePay enables freelancers to receive payments from global clients in minutes, not days. End-to-end cost is dominated by payment-provider fees — roughly 3.5% + $0.50 on the card on-ramp and 1.5% + $0.25 on the bank off-ramp, plus a negligible Stellar network fee (see `docs/FEE_QUOTE_API.md` for a live quote and `docs/FEES.md` for the full breakdown). Blockchain complexity is completely abstracted — users see invoices, balances, and bank withdrawals, nothing else.
 
 ---
 
@@ -20,7 +20,7 @@ A fintech platform that solves the biggest pain point for Nigerian freelancers: 
 - **Client pays** → Card payment converts to USDC on Stellar
 - **Instant settlement** → Funds arrive in 3-5 seconds
 - **Withdraw to bank** → Convert to NGN via Yellow Card, instant bank transfer
-- **Keep 99%+ of earnings** → Fees under 1%
+- **Transparent end-to-end pricing** → Provider fees quoted up front (~5% all-in for card-to-bank), no hidden spreads
 
 **Zero crypto knowledge required** — users never see wallets, private keys, or blockchain jargon.
 
@@ -85,6 +85,8 @@ For contributors and developers:
 - **[CONTRIBUTING.md](./CONTRIBUTING.md)** — How to contribute to this project
 - **[Code Style Guide](./docs/CODE_STYLE.md)** — Code standards and best practices
 - **[Module Architecture](./docs/MODULES.md)** — Architecture guide covering app routes, components, hooks, and lib domain services
+- **[Architecture](./docs/ARCHITECTURE.md)** — Codebase map and cross-cutting flows
+- **[what-I-am-building.md](./what-I-am-building.md)** — ⚠️ Original product *vision* doc (FreelancerPay402/x402). **Not implemented as written** — see the implementation-status table at the top of the file before relying on it.
 
 ---
 
@@ -117,7 +119,7 @@ Nigerian Bank Account
 ```
 
 **Key Benefits:**
-- Freelancers keep **99%+ of earnings** (fees <1%)
+- Freelancers see the **full fee breakdown before sending** — on-ramp, network, and off-ramp fees are itemized in every quote (provider fees, not a platform markup)
 - Payments arrive in **minutes, not days**
 - No crypto knowledge required — just invoices and bank transfers
 
