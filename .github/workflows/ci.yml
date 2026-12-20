@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+  # Needed by the build job's bundle-size PR comment step.
+  issues: write
+  pull-requests: write
+
 jobs:
   lint:
     name: Lint
@@ -16,7 +22,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: "npm"
 
       - name: Verify single package manager
@@ -28,23 +34,57 @@ jobs:
             fi
           done
 
+      - name: Verify Node version sources agree
+        run: node scripts/check-node-version.mjs
+
       - name: Install dependencies
         run: npm ci
+
+      - name: Validate Prisma schema
+        run: npx prisma validate
+
+      - name: Type check
+        run: npx tsc --noEmit
 
       - name: Run lint
         run: npm run lint
 
-  build:
-    name: Build
+  test:
+    name: Test
     runs-on: ubuntu-latest
-    needs: lint
     steps:
       - uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply database migrations
+        run: npx prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ secrets.TEST_DATABASE_URL || secrets.DATABASE_URL }}
+
+      - name: Run tests
+        run: npm test
+        env:
+          DATABASE_URL: ${{ secrets.TEST_DATABASE_URL || secrets.DATABASE_URL }}
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
           cache: "npm"
 
       - name: Install dependencies
@@ -54,7 +94,7 @@ jobs:
         run: npm run typecheck
 
       - name: Build
-        run: npm run build
+        run: npm run build 2>&1 | tee .next-build.log
         env:
           # Build-time environment variables:
           # - NEXT_PUBLIC_PRIVY_APP_ID: Required by PrivyProvider and PrivyClient during static page/route optimization.
@@ -65,6 +105,29 @@ jobs:
           PRIVY_APP_SECRET: "placeholder-privy-app-secret"
           DATABASE_URL: "postgresql://dummy:dummy@localhost:5432/dummy?sslmode=disable"
           NEXT_PUBLIC_SITE_URL: "https://lancepay.com"
+
+      - name: Check bundle size budgets
+        run: node scripts/check-bundle-budget.mjs .next-build.log
+
+      - name: Post bundle size summary to PR
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { execSync } = require('child_process');
+            let summary = '';
+            try {
+              summary = execSync('node scripts/check-bundle-budget.mjs .next-build.log --report', { encoding: 'utf8' });
+            } catch (e) {
+              summary = e.stdout || '';
+            }
+            if (!summary) return;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: summary,
+            });
 
   contract-exports:
     name: Contract exports
@@ -92,6 +155,22 @@ jobs:
       - name: Test the export parser
         run: node --test scripts/list-wasm-exports.test.mjs
 
+  test-layout:
+    name: Test layout convention
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check new tests follow the colocated convention
+        run: node scripts/check-test-layout.mjs --check-new "${{ github.base_ref || 'main' }}"
+
   coverage:
     name: Test coverage
     runs-on: ubuntu-latest
@@ -101,7 +180,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: "npm"
 
       - name: Install dependencies
@@ -117,3 +196,65 @@ jobs:
           name: vitest-coverage
           path: coverage/
           retention-days: 14
+
+  readme-structure:
+    name: README structure check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify top-level directories are documented in README
+        run: node scripts/check-readme-structure.mjs
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Require tests for new route handlers
+        run: node scripts/check-route-tests.mjs --base "origin/${{ github.base_ref }}"
+
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Install dependencies
+        # npm ci fails when package.json and package-lock.json disagree,
+        # which is the lockfile integrity gate for this repo.
+        run: npm ci
+
+      - name: License policy check
+        run: node scripts/check-licenses.mjs
+
+      - name: Report unused dependencies
+        run: node scripts/check-unused-deps.mjs --json
+
+      # Informational only: the repo has known advisories tracked separately;
+      # `npm run audit` is the manual gate until they are remediated.
+      - name: Audit for known vulnerabilities
+        continue-on-error: true
+        run: npm audit --audit-level=high
+      - name: Install gitleaks
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz \
+            | tar -xz gitleaks
+          sudo mv gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+
+      - name: Scan for secrets
+        run: gitleaks git --config .gitleaks.toml --redact --verbose --exit-code 1 .

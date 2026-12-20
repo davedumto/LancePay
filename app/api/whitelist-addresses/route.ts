@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { isValidStellarAddress } from '@/lib/stellar'
 import { createWhitelistAddressSchema } from '@/lib/validations'
-import { logger } from '@/lib/logger'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 /**
  * Cooldown duration in milliseconds (24 hours)
@@ -61,106 +61,81 @@ function validateAddressForNetwork(address: string, network: string): { valid: b
  * GET /api/whitelist-addresses
  * List all whitelisted addresses for the authenticated user
  */
-export async function GET(request: NextRequest) {
-  try {
-    const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
-    const claims = await verifyAuthToken(authToken || '')
-    if (!claims) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
-    const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
-    if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
-    }
-
-    const whitelistAddresses = await prisma.whitelistAddress.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: 'desc' },
-    })
-
-    return NextResponse.json({ whitelistAddresses }, { status: 200 })
-  } catch (error) {
-    logger.error({ err: error }, 'Error fetching whitelist addresses')
-    return NextResponse.json(
-      { error: 'Failed to fetch whitelist addresses' },
-      { status: 500 }
-    )
+export const GET = withApiErrors(async (request: NextRequest) => {
+  const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
+  const claims = await verifyAuthToken(authToken || '')
+  if (!claims) {
+    throw AppError.unauthorized()
   }
-}
+
+  const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
+  if (!user) {
+    throw AppError.notFound('User not found')
+  }
+
+  const whitelistAddresses = await prisma.whitelistAddress.findMany({
+    where: { userId: user.id },
+    orderBy: { createdAt: 'desc' },
+  })
+
+  return NextResponse.json({ whitelistAddresses }, { status: 200 })
+})
 
 /**
  * POST /api/whitelist-addresses
  * Create a new whitelisted address with activation cooldown
  */
-export async function POST(request: NextRequest) {
+export const POST = withApiErrors(async (request: NextRequest) => {
+  const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
+  const claims = await verifyAuthToken(authToken || '')
+  if (!claims) {
+    throw AppError.unauthorized()
+  }
+
+  const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
+  if (!user) {
+    throw AppError.notFound('User not found')
+  }
+
+  let body: unknown
   try {
-    // Authenticate user
-    const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
-    const claims = await verifyAuthToken(authToken || '')
-    if (!claims) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    body = await request.json()
+  } catch {
+    throw AppError.badRequest('Invalid JSON body')
+  }
 
-    const user = await prisma.user.findUnique({ where: { privyId: claims.userId } })
-    if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
-    }
+  const parsed = createWhitelistAddressSchema.safeParse(body)
+  if (!parsed.success) {
+    throw new AppError(400, 'VALIDATION_FAILED', 'Invalid request body',
+      parsed.error.flatten().fieldErrors as Record<string, unknown>)
+  }
 
-    // Parse request body
-    let body: unknown
-    try {
-      body = await request.json()
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+  const { label, address, network } = parsed.data
 
-    // Validate request body
-    const parsed = createWhitelistAddressSchema.safeParse(body)
-    if (!parsed.success) {
-      return NextResponse.json(
-        {
-          error: 'Invalid request body',
-          details: parsed.error.flatten().fieldErrors,
-        },
-        { status: 400 }
-      )
-    }
+  const validation = validateAddressForNetwork(address, network)
+  if (!validation.valid) {
+    throw AppError.badRequest(validation.error ?? 'Invalid address')
+  }
 
-    const { label, address, network } = parsed.data
+  const existing = await prisma.whitelistAddress.findFirst({
+    where: {
+      userId: user.id,
+      address: address.trim(),
+    },
+  })
 
-    // Validate address format based on network
-    const validation = validateAddressForNetwork(address, network)
-    if (!validation.valid) {
-      return NextResponse.json(
-        { error: validation.error },
-        { status: 400 }
-      )
-    }
-
-    // Check for duplicate (same user + address)
-    const existing = await prisma.whitelistAddress.findFirst({
-      where: {
-        userId: user.id,
-        address: address.trim(),
-      },
+  if (existing) {
+    throw AppError.conflict('This address is already whitelisted for your account', {
+      addedAt: existing.createdAt.toISOString(),
     })
+  }
 
-    if (existing) {
-      return NextResponse.json(
-        {
-          error: 'This address is already whitelisted for your account',
-          details: `Address ${address} was added on ${existing.createdAt.toISOString()}`,
-        },
-        { status: 409 }
-      )
-    }
+  const now = new Date()
+  const activatesAt = new Date(now.getTime() + WHITELIST_COOLDOWN_MS)
 
-    // Create whitelist entry with activation time
-    const now = new Date()
-    const activatesAt = new Date(now.getTime() + WHITELIST_COOLDOWN_MS)
-
-    const whitelistAddress = await prisma.whitelistAddress.create({
+  let whitelistAddress
+  try {
+    whitelistAddress = await prisma.whitelistAddress.create({
       data: {
         userId: user.id,
         label,
@@ -170,33 +145,24 @@ export async function POST(request: NextRequest) {
         activatesAt,
       },
     })
-
-    return NextResponse.json(
-      {
-        id: whitelistAddress.id,
-        label: whitelistAddress.label,
-        address: whitelistAddress.address,
-        network: whitelistAddress.network,
-        createdAt: whitelistAddress.createdAt,
-        activatesAt: whitelistAddress.activatesAt,
-        message: `Address added successfully. It will become usable for withdrawals at ${activatesAt.toISOString()} (after ${WHITELIST_COOLDOWN_MS / 1000 / 60 / 60} hour cooldown).`,
-      },
-      { status: 201 }
-    )
   } catch (error) {
-    logger.error({ err: error }, 'Error creating whitelist address')
-
     // Handle Prisma unique constraint errors
     if (error instanceof Error && error.message.includes('Unique constraint')) {
-      return NextResponse.json(
-        { error: 'This address is already whitelisted for your account' },
-        { status: 409 }
-      )
+      throw AppError.conflict('This address is already whitelisted for your account')
     }
-
-    return NextResponse.json(
-      { error: 'Failed to create whitelist address' },
-      { status: 500 }
-    )
+    throw error
   }
-}
+
+  return NextResponse.json(
+    {
+      id: whitelistAddress.id,
+      label: whitelistAddress.label,
+      address: whitelistAddress.address,
+      network: whitelistAddress.network,
+      createdAt: whitelistAddress.createdAt,
+      activatesAt: whitelistAddress.activatesAt,
+      message: `Address added successfully. It will become usable for withdrawals at ${activatesAt.toISOString()} (after ${WHITELIST_COOLDOWN_MS / 1000 / 60 / 60} hour cooldown).`,
+    },
+    { status: 201 }
+  )
+})

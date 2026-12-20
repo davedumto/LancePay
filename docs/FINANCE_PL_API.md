@@ -82,12 +82,18 @@ Returns a PDF document with `Content-Type: application/pdf` header. The PDF incl
 - **Refunds**: Subtracted from gross income
 
 ### Fee Structure
-Following the tax-reports module for consistency:
+
+> **These are estimates, not recorded fees.** `Transaction` rows do not
+> store fee columns, so the report derives platform revenue from the shared
+> constants in `lib/fees.config.json` (via `lib/fee-rates.ts`). They can be
+> overridden with `REPORT_PLATFORM_FEE_RATE` / `REPORT_WITHDRAWAL_FEE_RATE`.
+> Provider fees charged to the user (3.5% + $0.50 on-ramp, 1.5% + $0.25
+> off-ramp) are a separate family — see `docs/FEES.md`.
 
 | Fee Type | Rate | Applied To |
 |----------|------|------------|
-| Platform Fee | 0.5% | Each income transaction |
-| Withdrawal Fee | 0.5% | Each withdrawal transaction |
+| Platform Fee | 0.5% (`platformFeeRate`) | Each income transaction |
+| Withdrawal Fee | 0.5% (`withdrawalFeeRate`) | Each withdrawal transaction |
 
 **Calculation Examples:**
 - $1,000 income → $5.00 platform fee

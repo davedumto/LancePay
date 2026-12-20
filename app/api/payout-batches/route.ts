@@ -4,6 +4,14 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
 import { BATCH_STATUS, ITEM_STATUS, resolvePayoutBatchActor } from './_lib/payout-batches'
+import {
+  claimIdempotency,
+  completeIdempotency,
+  releaseIdempotency,
+  hashIdempotencyBody,
+  type IdempotencyClaim,
+} from '@/lib/idempotency'
+
 
 const itemInputSchema = z.object({
   recipientIdentifier: z.string().trim().min(1, 'recipientIdentifier is required'),
@@ -55,6 +63,7 @@ export async function GET(request: NextRequest) {
  * Validates totalRecipients, totalAmount sum, unique recipients, and optional scheduledAt.
  */
 export async function POST(request: NextRequest) {
+  let __idemClaim: IdempotencyClaim | null = null
   try {
     const auth = await resolvePayoutBatchActor(request)
     if ('response' in auth) return auth.response
@@ -73,6 +82,34 @@ export async function POST(request: NextRequest) {
         { error: 'Invalid request body', details: parsed.error.flatten().fieldErrors },
         { status: 400 },
       )
+    }
+
+    // Shared idempotency: repeat submissions with the same key replay the
+    // stored response; a different body under the same key is a 409.
+    const __idemKey = request.headers.get('idempotency-key') ?? (body as any)?.idempotencyKey
+    if (typeof __idemKey === 'string' && __idemKey.length > 0) {
+      __idemClaim = {
+        userId: actor.id,
+        scope: 'POST /api/payout-batches',
+        key: __idemKey,
+        requestHash: hashIdempotencyBody(body),
+      }
+      const __idem = await claimIdempotency(__idemClaim)
+      if (__idem.kind === 'replay') {
+        return NextResponse.json(__idem.body, { status: __idem.status })
+      }
+      if (__idem.kind === 'mismatch') {
+        return NextResponse.json(
+          { error: 'Idempotency key was already used with a different request body' },
+          { status: 409 },
+        )
+      }
+      if (__idem.kind === 'in-progress') {
+        return NextResponse.json(
+          { error: 'A request with this idempotency key is already in progress' },
+          { status: 409 },
+        )
+      }
     }
 
     const { totalRecipients, totalAmount, scheduledAt, items } = parsed.data
@@ -171,8 +208,15 @@ export async function POST(request: NextRequest) {
       'Payout batch created',
     )
 
-    return NextResponse.json({ batch }, { status: 201 })
+    const __idemResponse = { batch }
+    if (__idemClaim) {
+      await completeIdempotency(__idemClaim, { status: 201, body: __idemResponse })
+    }
+    return NextResponse.json(__idemResponse, { status: 201 })
   } catch (error) {
+    if (__idemClaim) {
+      await releaseIdempotency(__idemClaim)
+    }
     logger.error({ err: error }, 'POST /api/payout-batches error')
     return NextResponse.json({ error: 'Failed to create payout batch' }, { status: 500 })
   }

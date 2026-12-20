@@ -148,7 +148,7 @@ describe('Withdrawal API', () => {
     const json = await res.json()
 
     expect(res.status).toBe(400)
-    expect(json.error).toBe('Insufficient balance')
+    expect(json.error.message).toBe('Insufficient balance')
   })
 
   it('returns 400 for invalid bank account', async () => {
@@ -162,7 +162,7 @@ describe('Withdrawal API', () => {
     const json = await res.json()
 
     expect(res.status).toBe(400)
-    expect(json.error).toBe('Invalid bank account')
+    expect(json.error.message).toBe('Invalid bank account')
   })
 
   it('returns 500 if off-ramp API fails', async () => {
@@ -178,7 +178,7 @@ describe('Withdrawal API', () => {
     const json = await res.json()
 
     expect(res.status).toBe(500)
-    expect(json.error).toBe('API Down')
+    expect(json.error.message).toBe('API Down')
   })
 
   it.each([
@@ -197,7 +197,7 @@ describe('Withdrawal API', () => {
     const json = await res.json()
 
     expect(res.status).toBe(400)
-    expect(json.error).toBe('Invalid amount')
+    expect(json.error.message).toBe('Invalid amount')
     expect(prisma.bankAccount.findFirst).not.toHaveBeenCalled()
     expect(initiateOfframp).not.toHaveBeenCalled()
     expect(prisma.$transaction).not.toHaveBeenCalled()
@@ -228,7 +228,7 @@ describe('Withdrawal API', () => {
     const json = await res.json()
 
     expect(res.status).toBe(401)
-    expect(json.error).toBe('2FA code required')
+    expect(json.error.message).toBe('2FA code required')
   })
 
   it('returns 429 when 2FA rate limit is exceeded', async () => {
