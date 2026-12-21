@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
 import { AppError, withApiErrors } from '@/lib/app-error'
+import { isResourceOwner } from '@/lib/authorization'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
@@ -63,7 +64,7 @@ export const DELETE = withApiErrors(async (
     }
 
     // Check ownership - only the owner may revoke their own key
-    if (apiKey.userId !== user.id) {
+    if (!isResourceOwner(apiKey, user.id)) {
       throw AppError.forbidden('Forbidden: you do not own this API key')
     }
 

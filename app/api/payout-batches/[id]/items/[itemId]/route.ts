@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
 import { verifyAuthToken } from '@/lib/auth'
+import { isResourceOwner } from '@/lib/authorization'
 
 // GET /api/payout-batches/[id]/items/[itemId]
 //
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
       )
     }
 
-    if (batch.userId !== user.id) {
+    if (!isResourceOwner(batch, user.id)) {
       return NextResponse.json(
         { error: 'Forbidden', message: 'You do not own this payout batch' },
         { status: 403 },

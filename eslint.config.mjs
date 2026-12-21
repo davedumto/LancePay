@@ -3,6 +3,7 @@ import { fileURLToPath } from "url";
 import { FlatCompat } from "@eslint/eslintrc";
 import jsxA11y from "eslint-plugin-jsx-a11y";
 import moneyModelsLibOnly from "./eslint-rules/money-models-lib-only.mjs";
+import noInlineUserIdCheck from "./eslint-rules/no-inline-userid-check.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -51,11 +52,13 @@ const eslintConfig = [
       "lancepay": {
         rules: {
           "money-models-lib-only": moneyModelsLibOnly,
+          "no-inline-userid-check": noInlineUserIdCheck,
         },
       },
     },
     rules: {
       "lancepay/money-models-lib-only": "error",
+      "lancepay/no-inline-userid-check": "error",
     },
   },
   {

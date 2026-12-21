@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { isResourceOwner } from '@/lib/authorization'
 
 export async function DELETE(
   request: NextRequest,
@@ -31,7 +32,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'Income verification expired or already revoked' }, { status: 404 })
     }
 
-    if (verification.userId !== user.id) {
+    if (!isResourceOwner(verification, user.id)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

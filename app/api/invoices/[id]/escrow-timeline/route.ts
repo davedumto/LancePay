@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { isResourceOwner } from '@/lib/authorization'
 
 export async function GET(
   request: NextRequest,
@@ -28,7 +29,7 @@ export async function GET(
     }
 
     // Restrict visibility to invoice owner and paying client only
-    const isOwner = invoice.userId === user.id
+    const isOwner = isResourceOwner(invoice, user.id)
     const isClient = invoice.clientId === user.id
     if (!isOwner && !isClient) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })

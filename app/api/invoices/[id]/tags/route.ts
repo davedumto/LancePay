@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { isResourceOwner } from '@/lib/authorization'
 
 const attachTagSchema = z
   .object({
@@ -49,7 +50,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
       return NextResponse.json({ error: 'Invoice not found' }, { status: 404 })
     }
 
-    if (invoice.userId !== user.id) {
+    if (!isResourceOwner(invoice, user.id)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -118,7 +119,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       return NextResponse.json({ error: 'Invoice not found' }, { status: 404 })
     }
 
-    if (invoice.userId !== user.id) {
+    if (!isResourceOwner(invoice, user.id)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -132,7 +133,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       return NextResponse.json({ error: 'Tag not found' }, { status: 404 })
     }
 
-    if (tag.userId !== user.id) {
+    if (!isResourceOwner(tag, user.id)) {
       return NextResponse.json({ error: 'Tag does not belong to you' }, { status: 403 })
     }
 
@@ -201,7 +202,7 @@ export async function DELETE(request: NextRequest, { params }: { params: { id: s
       return NextResponse.json({ error: 'Invoice not found' }, { status: 404 })
     }
 
-    if (invoice.userId !== user.id) {
+    if (!isResourceOwner(invoice, user.id)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
