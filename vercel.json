@@ -33,6 +33,10 @@
         {
             "path": "/api/cron/execute-account-deletions",
             "schedule": "0 3 * * *"
+        },
+        {
+            "path": "/api/cron/purge-expired-kyc-documents",
+            "schedule": "0 4 * * *"
         }
     ]
 }
