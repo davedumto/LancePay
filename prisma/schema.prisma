@@ -176,6 +176,9 @@ model KycDocument {
   ocrReviewedAt DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+  legalHold       Boolean   @default(false)
+  deletedAt       DateTime?
+  deletionReason  String?   @db.VarChar(100)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -183,6 +186,8 @@ model KycDocument {
   @@index([status])
   @@index([documentType])
   @@index([ocrConfidence, ocrReviewedAt])
+  @@index([deletedAt])
+  @@index([legalHold])
 }
 
 model SourceOfFundsDeclaration {
@@ -511,11 +516,13 @@ model Transaction {
   reconciliationReason      String?   @db.VarChar(30)
   reconciliationAttemptedAt DateTime?
   signingKeyId              String?   @db.VarChar(50)
+  matchedBankStatementLineId String? @unique
 
-  user           User            @relation(fields: [userId], references: [id])
-  invoice        Invoice?        @relation(fields: [invoiceId], references: [id])
-  bankAccount    BankAccount?    @relation("WithdrawalBank", fields: [bankAccountId], references: [id])
-  virtualAccount VirtualAccount? @relation("VirtualAccountDeposits", fields: [virtualAccountId], references: [id])
+  user                User                @relation(fields: [userId], references: [id])
+  invoice             Invoice?            @relation(fields: [invoiceId], references: [id])
+  bankAccount         BankAccount?        @relation("WithdrawalBank", fields: [bankAccountId], references: [id])
+  virtualAccount      VirtualAccount?     @relation("VirtualAccountDeposits", fields: [virtualAccountId], references: [id])
+  matchedBankStatementLine BankStatementLine? @relation("TransactionMatch", fields: [matchedBankStatementLineId], references: [id])
 
   @@index([status])
   @@index([type])
@@ -1080,8 +1087,9 @@ model BankStatementLine {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  manualPayment ManualPayment?
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  manualPayment     ManualPayment?
+  matchedTransaction Transaction? @relation("TransactionMatch")
 
   @@index([userId, transactionDate])
 }
