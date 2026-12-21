@@ -575,9 +575,30 @@ model ApiKey {
   user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   sandboxSessions SandboxSession[]
   persistedQueries PersistedQuery[]
+  usageDaily      ApiKeyUsageDaily[]
 
   @@index([userId])
   @@index([hashedKey])
+}
+
+// Per-key, per-day request/error counters for the developer-portal usage
+// dashboard (#2236). One row per (apiKeyId, date); counts are incremented
+// in place rather than inserting one row per request, so the table stays
+// small regardless of traffic volume. Old rows are capped/aggregated by a
+// retention sweep (see lib/api-key-usage.ts) rather than kept forever.
+model ApiKeyUsageDaily {
+  id           String   @id @default(uuid())
+  apiKeyId     String
+  date         DateTime @db.Date
+  requestCount Int      @default(0)
+  errorCount   Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
+  @@unique([apiKeyId, date])
+  @@index([date])
 }
 
 // Isolated developer-portal sandbox. An API key is the developer app; at most

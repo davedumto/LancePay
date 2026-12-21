@@ -1,12 +1,30 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { verifyApiKey } from "@/lib/auth";
+import { verifyApiKeyWithReason } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getPersistedQuery } from "@/lib/persisted-queries";
+import { recordApiKeyUsage } from "@/lib/api-key-usage";
 
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ hash: string }> | { hash: string } },
 ) {
+  const authedApiKeyId: { current: string | null } = { current: null };
+  const response = await handleGet(request, context, authedApiKeyId);
+
+  if (authedApiKeyId.current) {
+    recordApiKeyUsage(authedApiKeyId.current, response.status >= 400).catch(() => {
+      // Usage recording must never fail the actual request.
+    });
+  }
+
+  return response;
+}
+
+async function handleGet(
+  request: NextRequest,
+  context: { params: Promise<{ hash: string }> | { hash: string } },
+  authedApiKeyId: { current: string | null },
+): Promise<NextResponse> {
   try {
     const rawApiKey =
       request.headers.get("x-api-key") ||
@@ -19,15 +37,17 @@ export async function GET(
       );
     }
 
-    const auth = await verifyApiKey(rawApiKey);
-    if (!auth) {
-      return NextResponse.json(
-        { error: "Unauthorized: Invalid API key" },
-        { status: 401 },
-      );
+    const auth = await verifyApiKeyWithReason(rawApiKey);
+    if (!auth.ok) {
+      const error =
+        auth.code === "API_KEY_EXPIRED"
+          ? "Unauthorized: API key has expired"
+          : "Unauthorized: Invalid API key";
+      return NextResponse.json({ error, code: auth.code }, { status: 401 });
     }
 
     const { apiKey } = auth;
+    authedApiKeyId.current = apiKey.id;
 
     // Reject lookup when developer app is disabled
     if (!apiKey.isActive) {

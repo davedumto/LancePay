@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { verifyApiKey } from "@/lib/auth";
+import { verifyApiKeyWithReason } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { recordApiKeyUsage } from "@/lib/api-key-usage";
 import { RouteRateLimiter } from "@/lib/rate-limit";
 import { getPersistedQuery } from "@/lib/persisted-queries";
 import {
@@ -95,6 +96,26 @@ const limiter = new RouteRateLimiter({
 });
 
 export async function POST(request: NextRequest) {
+  // Mutated by the handler below once API-key auth succeeds, so usage can
+  // be recorded for EVERY response after that point (success or error)
+  // without threading an extra parameter through each of the handler's
+  // many early-return branches (#2236).
+  const authedApiKeyId: { current: string | null } = { current: null };
+  const response = await handleGraphqlRequest(request, authedApiKeyId);
+
+  if (authedApiKeyId.current) {
+    recordApiKeyUsage(authedApiKeyId.current, response.status >= 400).catch(() => {
+      // Usage recording must never fail the actual request.
+    });
+  }
+
+  return response;
+}
+
+async function handleGraphqlRequest(
+  request: NextRequest,
+  authedApiKeyId: { current: string | null },
+): Promise<NextResponse> {
   try {
     const rawApiKey =
       request.headers.get("x-api-key") ||
@@ -107,15 +128,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const auth = await verifyApiKey(rawApiKey);
-    if (!auth) {
+    const auth = await verifyApiKeyWithReason(rawApiKey);
+    if (!auth.ok) {
+      const message =
+        auth.code === "API_KEY_EXPIRED"
+          ? "Unauthorized: API key has expired"
+          : "Unauthorized: Invalid API key";
       return NextResponse.json(
-        { errors: [{ message: "Unauthorized: Invalid API key", extensions: { code: "UNAUTHENTICATED" } }] },
+        { errors: [{ message, extensions: { code: auth.code } }] },
         { status: 401 },
       );
     }
 
     const { apiKey, userId } = auth;
+    authedApiKeyId.current = apiKey.id;
 
     // 1. API key rate limit enforcement
     const rateCheck = limiter.check(apiKey.id);
