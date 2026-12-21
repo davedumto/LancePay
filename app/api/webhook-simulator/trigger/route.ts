@@ -10,6 +10,7 @@ import {
   payloadTooLargeResponse,
   readJsonBody,
 } from '@/lib/request-body'
+import { deriveSimulatedSigningSecret } from '@/lib/webhook-signature'
 
 const triggerSimulatorSchema = z.object({
   webhookId: z.string().min(1, 'webhookId is required'),
@@ -140,9 +141,12 @@ export async function POST(request: NextRequest) {
     }
     const payloadString = JSON.stringify(syntheticPayloadObj)
 
-    // Sign the synthetic payload with the real signing secret
+    // Sign with a distinct, deterministically-derived test secret - never the
+    // real production signingSecret - so a simulated delivery can never be
+    // mistaken for (or used to forge) a real, production-signed event.
+    const testSigningSecret = deriveSimulatedSigningSecret(webhook.signingSecret)
     const signature = crypto
-      .createHmac('sha256', webhook.signingSecret)
+      .createHmac('sha256', testSigningSecret)
       .update(payloadString)
       .digest('hex')
 

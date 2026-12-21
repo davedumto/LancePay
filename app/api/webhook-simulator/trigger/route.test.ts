@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { POST } from './route'
 import { NextRequest } from 'next/server'
 import crypto from 'crypto'
+import { deriveSimulatedSigningSecret } from '@/lib/webhook-signature'
 
 vi.mock('@/lib/db', () => ({
   prisma: {
@@ -74,7 +75,7 @@ afterEach(() => {
 })
 
 describe('POST /api/webhook-simulator/trigger', () => {
-  it('successfully fires a synthetic webhook signed with the real secret', async () => {
+  it('successfully fires a synthetic webhook signed with a distinct test secret', async () => {
     const req = makeTriggerRequest({
       webhookId: 'wh-123',
       eventType: 'invoice.paid',
@@ -88,7 +89,7 @@ describe('POST /api/webhook-simulator/trigger', () => {
     expect(json.isSynthetic).toBe(true)
     expect(json.eventType).toBe('invoice.paid')
 
-    // Verify fetch was called with real HMAC signature
+    // Verify fetch was called with the simulated flag on both headers and payload
     expect(mockFetch).toHaveBeenCalledWith(
       'https://example.com/webhook',
       expect.objectContaining({
@@ -101,16 +102,23 @@ describe('POST /api/webhook-simulator/trigger', () => {
       }),
     )
 
-    // Verify signature header matches payload signed with signingSecret
     const fetchCall = mockFetch.mock.calls[0]
     const headers = fetchCall[1].headers
     const sentBody = fetchCall[1].body
+    const sentPayload = JSON.parse(sentBody)
+    expect(sentPayload.isSynthetic).toBe(true)
+
+    // The signature must use the derived TEST secret, never the real one.
     const signature = headers['X-Webhook-Signature']
-    const expectedSig = crypto
+    const testSecret = deriveSimulatedSigningSecret(mockWebhook.signingSecret)
+    const expectedTestSig = crypto.createHmac('sha256', testSecret).update(sentBody).digest('hex')
+    const signedWithRealSecret = crypto
       .createHmac('sha256', mockWebhook.signingSecret)
       .update(sentBody)
       .digest('hex')
-    expect(signature).toBe(expectedSig)
+
+    expect(signature).toBe(expectedTestSig)
+    expect(signature).not.toBe(signedWithRealSecret)
 
     // Verify recorded in delivery table flagged as synthetic
     expect(prisma.webhookDelivery.create).toHaveBeenCalledWith({
@@ -122,6 +130,13 @@ describe('POST /api/webhook-simulator/trigger', () => {
       }),
       select: expect.any(Object),
     })
+  })
+
+  it('derives a different test secret for two different real signing secrets', () => {
+    const a = deriveSimulatedSigningSecret('secret_1234567890abcdef')
+    const b = deriveSimulatedSigningSecret('secret_abcdef1234567890')
+    expect(a).not.toBe(b)
+    expect(a).not.toBe('secret_1234567890abcdef')
   })
 
   it('rejects triggering an event that the webhook does not subscribe to', async () => {
