@@ -20,6 +20,7 @@
     "test:e2e": "playwright test",
     "audit": "npm audit --audit-level=moderate",
     "check:licenses": "node scripts/check-licenses.mjs",
+    "check:env-example": "node scripts/generate-env-example.mjs",
     "check:unused-deps": "node scripts/check-unused-deps.mjs",
     "audit:routes": "node scripts/route-audit.mjs",
     "analyze": "cross-env ANALYZE=true next build",

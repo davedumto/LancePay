@@ -2,6 +2,8 @@ import { Keypair, Networks } from '@stellar/stellar-sdk'
 import { describe, expect, it, vi } from 'vitest'
 import {
   DEPRECATED_STELLAR_NETWORK_ENV,
+  PUBLIC_ENV_KEYS,
+  SERVER_SECRET_ENV_KEYS,
   STELLAR_NETWORK_ENV,
   resolveStellarNetwork,
   validateServerEnv,
@@ -178,5 +180,35 @@ describe('resolved network config', () => {
     expect(config.stellarNetwork).toBe('testnet')
     expect(config.networkPassphrase).toBe(Networks.TESTNET)
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('deprecated'))
+  })
+})
+describe('public/server schema sections (#2244)', () => {
+  it('every public key starts with NEXT_PUBLIC_', () => {
+    for (const key of PUBLIC_ENV_KEYS) {
+      expect(key.startsWith('NEXT_PUBLIC_')).toBe(true)
+    }
+  })
+
+  it('no server-secret key starts with NEXT_PUBLIC_', () => {
+    for (const key of SERVER_SECRET_ENV_KEYS) {
+      expect(key.startsWith('NEXT_PUBLIC_')).toBe(false)
+    }
+  })
+
+  it('the two sections do not overlap', () => {
+    const overlap = PUBLIC_ENV_KEYS.filter((key) => SERVER_SECRET_ENV_KEYS.includes(key))
+    expect(overlap).toEqual([])
+  })
+
+  it('validation still treats missing required groups the same as before the split', () => {
+    const env = validEnv()
+    delete env.NEXT_PUBLIC_PRIVY_APP_ID
+    delete env.PRIVY_APP_SECRET
+
+    expect(() => validateServerEnv(env, 'production', vi.fn())).toThrow(/Privy/)
+  })
+
+  it('validation still accepts a fully-populated environment after the split', () => {
+    expect(() => validateServerEnv(validEnv(), 'production', vi.fn())).not.toThrow()
   })
 })

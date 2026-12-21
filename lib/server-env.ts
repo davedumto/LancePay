@@ -8,22 +8,46 @@ export const STELLAR_NETWORK_ENV = 'NEXT_PUBLIC_STELLAR_NETWORK'
 /** Deprecated alias for STELLAR_NETWORK_ENV, still accepted for compatibility. */
 export const DEPRECATED_STELLAR_NETWORK_ENV = 'STELLAR_NETWORK'
 
-const serverEnvSchema = z.object({
+/**
+ * Variables safe to expose to the browser (Next.js inlines any
+ * `NEXT_PUBLIC_*` name into the client bundle at build time — this section
+ * exists so that is visible from the schema itself, not just the naming
+ * convention).
+ */
+const publicEnvSchema = z.object({
   NEXT_PUBLIC_STELLAR_NETWORK: z.enum(['testnet', 'mainnet']).optional(),
   NEXT_PUBLIC_STELLAR_HORIZON_URL: z.string().url().optional(),
+  NEXT_PUBLIC_USDC_CODE: z.string().min(1).optional(),
+  NEXT_PUBLIC_USDC_ISSUER: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
+  NEXT_PUBLIC_PRIVY_APP_ID: z.string().min(1).optional(),
+})
+
+/** Server-only variables — secrets and server-side config, never bundled to the client. */
+const serverSecretsEnvSchema = z.object({
   STELLAR_NETWORK: z.enum(['testnet', 'mainnet', 'public']).optional(),
   STELLAR_FUNDING_WALLET_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
   STELLAR_FUNDING_SECRET: z.string().regex(/^S[A-Z2-7]{55}$/).optional(),
   TREASURY_WALLET_ADDRESS: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
-  NEXT_PUBLIC_USDC_CODE: z.string().min(1).optional(),
-  NEXT_PUBLIC_USDC_ISSUER: z.string().regex(/^G[A-Z2-7]{55}$/).optional(),
   STELLAR_MAX_FEE: z.coerce.number().int().positive().optional(),
-  NEXT_PUBLIC_PRIVY_APP_ID: z.string().min(1).optional(),
   PRIVY_APP_SECRET: z.string().min(1).optional(),
   OFFRAMP_API_KEY: z.string().min(1).optional(),
   OFFRAMP_API_SECRET: z.string().min(1).optional(),
   OFFRAMP_API_URL: z.string().url().optional(),
 })
+
+/**
+ * One schema, split into a `public` and a `server` section merged together —
+ * `validateServerEnv` below still validates all of it at once (identical
+ * behavior to before this split; it's a documentation/structure change, not
+ * a validation change). See `scripts/generate-env-example.mjs`, which
+ * introspects this same schema to keep `.env.example` from drifting.
+ */
+const serverEnvSchema = publicEnvSchema.merge(serverSecretsEnvSchema)
+
+/** Keys that belong in the public section — used by the `.env.example` generator and tests. */
+export const PUBLIC_ENV_KEYS = Object.keys(publicEnvSchema.shape)
+/** Keys that belong in the server-only section. */
+export const SERVER_SECRET_ENV_KEYS = Object.keys(serverSecretsEnvSchema.shape)
 
 export type ServerEnv = {
   stellarNetwork: 'testnet' | 'mainnet'
