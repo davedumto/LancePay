@@ -8,6 +8,13 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return
+
+  // Fails startup if E2E_TEST_MODE=1 reaches a production boot; warns (does
+  // not fail) if it's enabled in a non-production boot. Runs regardless of
+  // NODE_ENV, unlike the treasury check below.
+  const { assertE2EBypassSafe } = await import('./lib/e2e-auth')
+  assertE2EBypassSafe()
+
   // Only production boots hard-fail on treasury misconfiguration; dev and
   // preview environments legitimately run without it (env validation only
   // warns outside production).
