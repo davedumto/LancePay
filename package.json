@@ -34,7 +34,7 @@
     "@privy-io/server-auth": "^1.32.5",
     "@react-pdf/renderer": "^4.3.1",
     "@sentry/nextjs": "^11.27.0",
-    "@solana-program/system": "^0.10.0",
+    "@solana-program/system": "^0.16.0",
     "@solana-program/token": "^0.9.0",
     "@solana/kit": "^5.4.0",
     "@stellar/stellar-sdk": "^13.3.0",
