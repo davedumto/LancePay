@@ -67,3 +67,33 @@ export function buildDatabaseUrl(rawUrl: string | undefined, env: Env = process.
 
   return url.toString()
 }
+
+export type DatabaseConnectionMode = 'pooled' | 'direct' | 'unknown'
+
+/**
+ * Classifies a database URL as `pooled` (Neon PgBouncer `-pooler` host),
+ * `direct`, or `unknown` (missing/unparseable) — for logging and health
+ * checks, never for connection behavior itself (that's `buildDatabaseUrl`).
+ */
+export function classifyConnectionMode(rawUrl: string | undefined): DatabaseConnectionMode {
+  if (!rawUrl) return 'unknown'
+  try {
+    const url = new URL(rawUrl)
+    return isNeonPooledHost(url.hostname) ? 'pooled' : 'direct'
+  } catch {
+    return 'unknown'
+  }
+}
+
+/**
+ * Returns just the hostname of a database URL, safe to log — never the
+ * credentials, database name, or query parameters a full URL carries.
+ */
+export function maskDatabaseHost(rawUrl: string | undefined): string | null {
+  if (!rawUrl) return null
+  try {
+    return new URL(rawUrl).hostname
+  } catch {
+    return null
+  }
+}

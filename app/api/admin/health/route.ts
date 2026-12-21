@@ -4,6 +4,7 @@ import { verifyAuthToken } from '@/lib/auth'
 import { isAdmin } from '@/lib/authorization'
 import { getServerEnv } from '@/lib/server-env'
 import { getTreasuryWalletStatus } from '@/lib/treasury'
+import { classifyConnectionMode, maskDatabaseHost } from '@/lib/db-url'
 import { logger, logError } from '@/lib/logger'
 
 /**
@@ -47,10 +48,20 @@ export async function GET(request: NextRequest) {
 
     const healthy = treasury.configured && treasury.accountExists !== false && !treasury.equalsFundingWallet
 
+    const directUrlMode = process.env.DIRECT_URL ? classifyConnectionMode(process.env.DIRECT_URL) : 'unknown'
+
     return NextResponse.json({
       status: healthy ? 'ok' : 'degraded',
       checkedAt: new Date().toISOString(),
       environment,
+      database: {
+        mode: classifyConnectionMode(process.env.DATABASE_URL),
+        host: maskDatabaseHost(process.env.DATABASE_URL),
+        migrationsMode: directUrlMode,
+        // Migrations run through DIRECT_URL and need a direct connection —
+        // PgBouncer's transaction-mode pooling breaks prepared statements.
+        migrationsThroughPooledUrl: directUrlMode === 'pooled',
+      },
       treasury: {
         configured: treasury.configured,
         addressMasked: treasury.addressMasked,
