@@ -789,7 +789,7 @@ export async function fundNewWalletWithSponsoredReserves(
 export async function submitFeeBumpTransaction(
   innerTxXdr: string,
   maxFeePerOperation: string = '10000' // 0.001 XLM per operation
-): Promise<{ status: 'success' | 'failed'; txHash?: string; reason?: string }> {
+): Promise<{ status: 'success' | 'failed'; txHash?: string; reason?: string; resultCode?: string }> {
   const cfg = getConfig()
   const server = getHorizonServer(cfg.horizonUrl)
   const fundingKeypair = keypairFromSecret(cfg.fundingSecret)
@@ -836,6 +836,80 @@ export async function submitFeeBumpTransaction(
     return {
       status: 'failed',
       reason: err?.message ?? 'unknown_error',
+      resultCode: extractResultCodes(e).tx,
     }
   }
+}
+
+const FEE_BUMP_MAX_RETRIES = 3
+const FEE_BUMP_RETRY_MULTIPLIER = 2
+
+export interface FeeBumpRetryOptions {
+  /** Maximum number of submission attempts (default 3). */
+  maxRetries?: number
+  /** Starting maxFeePerOperation in stroops (default '10000'); doubled on each insufficient-fee retry. */
+  baseFeePerOperation?: string
+}
+
+export interface FeeBumpRetryResult {
+  status: 'success' | 'failed'
+  txHash?: string
+  reason?: string
+  /** Submission attempts actually made, so callers/logs can see how much surge pricing cost. */
+  attempts: number
+  /** The maxFeePerOperation actually used on the attempt that succeeded or exhausted retries. */
+  finalFeePerOperation: string
+}
+
+/**
+ * Submits a fee-bump transaction, retrying with a doubled maxFeePerOperation
+ * each time Horizon rejects it as tx_insufficient_fee (the inner/outer fee no
+ * longer clears the current surge price). Any other failure — a bad
+ * signature, an already-applied inner transaction, a network error — is not
+ * retried, since resubmitting would not change the outcome. Capped at
+ * maxRetries (default 3) so sustained surge pricing fails loudly instead of
+ * escalating the fee indefinitely.
+ */
+export async function submitFeeBumpTransactionWithRetry(
+  innerTxXdr: string,
+  options: FeeBumpRetryOptions = {},
+): Promise<FeeBumpRetryResult> {
+  const maxRetries = options.maxRetries ?? FEE_BUMP_MAX_RETRIES
+  let feePerOperation = BigInt(options.baseFeePerOperation ?? '10000')
+  let lastReason: string | undefined
+
+  for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
+    const result = await submitFeeBumpTransaction(innerTxXdr, feePerOperation.toString())
+
+    if (result.status === 'success') {
+      return { ...result, attempts: attempt, finalFeePerOperation: feePerOperation.toString() }
+    }
+
+    lastReason = result.reason
+    const retryable = result.resultCode === 'tx_insufficient_fee'
+
+    if (attempt === maxRetries || !retryable) {
+      logger.warn({
+        attempts: attempt,
+        reason: lastReason,
+        finalFeePerOperation: feePerOperation.toString(),
+      }, 'Fee-bump transaction retries exhausted or failure not retryable')
+      return {
+        status: 'failed',
+        reason: lastReason,
+        attempts: attempt,
+        finalFeePerOperation: feePerOperation.toString(),
+      }
+    }
+
+    logger.warn({
+      attempt,
+      maxRetries,
+      previousFeePerOperation: feePerOperation.toString(),
+    }, 'Fee-bump transaction underpriced, retrying with a higher fee')
+    feePerOperation *= BigInt(FEE_BUMP_RETRY_MULTIPLIER)
+  }
+
+  // Unreachable: the loop above always returns by its last iteration.
+  return { status: 'failed', reason: lastReason, attempts: maxRetries, finalFeePerOperation: feePerOperation.toString() }
 }

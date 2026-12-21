@@ -42,6 +42,14 @@ describe('fee estimation', () => {
     expect(feeStats).toHaveBeenCalledOnce()
   })
 
+  it('applies the surge multiplier to an elevated mode fee while staying under the cap', async () => {
+    feeStats.mockResolvedValue({ ...normalStats, mode_accepted_fee: '120', min_accepted_fee: '100' })
+
+    await expect(getDynamicFee()).resolves.toBe('180')
+    await expect(getFeeStats()).resolves.toMatchObject({ current_fee: '180', cap_active: false })
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
   it('warns when the configured maximum clamps the computed fee', async () => {
     feeStats.mockResolvedValue({ ...normalStats, mode_accepted_fee: '500' })
 

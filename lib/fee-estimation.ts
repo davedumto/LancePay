@@ -6,6 +6,16 @@ import { getServerEnv } from "./server-env";
  * Stellar fee strategy: use Horizon's accepted-fee mode with a 1.5x safety
  * margin, cache it briefly, and fall back to 100 stroops if Horizon is down.
  * STELLAR_MAX_FEE sets the maximum, which is reported when it clamps a surge fee.
+ *
+ * This module (getDynamicFee / getFeeStats) is the single source of truth for
+ * Stellar network base-fee decisions. lib/stellar.ts's internal
+ * transactionFee() helper calls getDynamicFee() exclusively — every
+ * transaction builder in lib/stellar.ts goes through it, never re-deriving a
+ * fee itself (see lib/stellar-fees.test.ts, which pins this for every
+ * builder). The unrelated lib/fees.ts module covers a different concern
+ * entirely: PROVIDER fees (MoonPay/Transak/Yellow Card on/off-ramp
+ * percentages), not the Stellar network transaction fee — do not conflate
+ * the two.
  */
 const server = getHorizonServer(getServerEnv().horizonUrl);
 
