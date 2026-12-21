@@ -4,6 +4,10 @@ import { useState, useEffect } from "react";
 import { ArrowUpRight, Plus, Building2 } from "lucide-react";
 import { usePrivy } from "@privy-io/react-auth";
 import { apiFetch } from "@/lib/api-fetch";
+import {
+  getKycTierLimits,
+  type TierLimitsResponse,
+} from "@/lib/kyc-tier-limits-client";
 
 export default function WithdrawalsPage() {
   const [rate, setRate] = useState(1600);
@@ -18,6 +22,7 @@ export default function WithdrawalsPage() {
   const [balance, setBalance] = useState<any>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAddingBank, setIsAddingBank] = useState(false);
+  const [tierLimits, setTierLimits] = useState<TierLimitsResponse | null>(null);
 
   const { getAccessToken } = usePrivy();
 
@@ -30,21 +35,25 @@ export default function WithdrawalsPage() {
       }
 
       const auth = { headers: { Authorization: `Bearer ${token}` } };
-      const [rateData, banksData, withdrawData, balanceData] = await Promise.all([
-        apiFetch<any>("/api/exchange-rate").catch(() => null),
-        apiFetch<any>("/api/bank-accounts", auth).catch(() => null),
-        apiFetch<any>("/api/withdrawals", auth).catch(() => null),
-        apiFetch<any>("/api/user/balance", auth).catch(() => null),
-      ]);
+      const [rateData, banksData, withdrawData, balanceData, tierLimitsData] =
+        await Promise.all([
+          apiFetch<any>("/api/exchange-rate").catch(() => null),
+          apiFetch<any>("/api/bank-accounts", auth).catch(() => null),
+          apiFetch<any>("/api/withdrawals", auth).catch(() => null),
+          apiFetch<any>("/api/user/balance", auth).catch(() => null),
+          getKycTierLimits(token).catch(() => null),
+        ]);
 
       if (rateData) setRate(rateData.rate);
       if (banksData) {
         setBankAccounts(banksData.bankAccounts);
         setBanks(banksData.banks || {});
-        if (banksData.bankAccounts[0]) setSelectedBank(banksData.bankAccounts[0].id);
+        if (banksData.bankAccounts[0])
+          setSelectedBank(banksData.bankAccounts[0].id);
       }
       if (withdrawData) setWithdrawals(withdrawData.withdrawals);
       if (balanceData) setBalance(balanceData);
+      if (tierLimitsData) setTierLimits(tierLimitsData);
       setIsLoading(false);
     }
     load();
@@ -84,7 +93,7 @@ export default function WithdrawalsPage() {
     // Idempotency key ensures a rapid double-click / retry with the same
     // key is a no-op on the backend instead of two real bank payouts.
     const idempotencyKey =
-      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     try {
@@ -138,7 +147,9 @@ export default function WithdrawalsPage() {
         ) : (
           <>
             <div>
-              <label className="block text-sm font-medium mb-2">Bank Account</label>
+              <label className="block text-sm font-medium mb-2">
+                Bank Account
+              </label>
               <select
                 value={selectedBank}
                 onChange={(e) => setSelectedBank(e.target.value)}
@@ -152,7 +163,9 @@ export default function WithdrawalsPage() {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium mb-2">Amount (USD)</label>
+              <label className="block text-sm font-medium mb-2">
+                Amount (USD)
+              </label>
               <input
                 type="number"
                 value={amount}
@@ -165,13 +178,21 @@ export default function WithdrawalsPage() {
                   ≈ ₦{(parseFloat(amount || "0") * rate).toLocaleString()}
                 </p>
               )}
+              {tierLimits && (
+                <p className="text-xs text-brand-gray mt-1">
+                  {tierLimits.currentTier === "unverified"
+                    ? "Complete KYC verification to withdraw."
+                    : `Your ${tierLimits.currentTier} tier limit: $${tierLimits.currentLimits.maxPerTransactionUsdc.toLocaleString()} per withdrawal, $${tierLimits.currentLimits.maxPerDayUsdc.toLocaleString()} per day.`}
+                </p>
+              )}
             </div>
             <button
               onClick={withdraw}
               disabled={!amount || isSubmitting}
               className="w-full py-3 bg-brand-black text-white rounded-lg font-medium hover:bg-gray-800 disabled:opacity-50 flex items-center justify-center gap-2"
             >
-              <ArrowUpRight className="w-5 h-5" /> {isSubmitting ? 'Processing...' : 'Withdraw'}
+              <ArrowUpRight className="w-5 h-5" />{" "}
+              {isSubmitting ? "Processing..." : "Withdraw"}
             </button>
           </>
         )}
@@ -187,12 +208,16 @@ export default function WithdrawalsPage() {
           <div className="space-y-3 p-4 bg-brand-light rounded-lg">
             <select
               value={newBank.bankCode}
-              onChange={(e) => setNewBank({ ...newBank, bankCode: e.target.value })}
+              onChange={(e) =>
+                setNewBank({ ...newBank, bankCode: e.target.value })
+              }
               className="w-full px-4 py-3 border border-brand-border rounded-lg bg-white"
             >
               <option value="">Select Bank</option>
               {Object.entries(banks).map(([code, name]) => (
-                <option key={code} value={code}>{name}</option>
+                <option key={code} value={code}>
+                  {name}
+                </option>
               ))}
             </select>
             <input
@@ -200,12 +225,18 @@ export default function WithdrawalsPage() {
               placeholder="Account Number (10 digits)"
               maxLength={10}
               value={newBank.accountNumber}
-              onChange={(e) => setNewBank({ ...newBank, accountNumber: e.target.value })}
+              onChange={(e) =>
+                setNewBank({ ...newBank, accountNumber: e.target.value })
+              }
               className="w-full px-4 py-3 border border-brand-border rounded-lg"
             />
             <button
               onClick={addBankAccount}
-              disabled={!newBank.bankCode || newBank.accountNumber.length !== 10 || isAddingBank}
+              disabled={
+                !newBank.bankCode ||
+                newBank.accountNumber.length !== 10 ||
+                isAddingBank
+              }
               className="w-full py-3 bg-brand-black text-white rounded-lg disabled:opacity-50 flex items-center justify-center gap-2"
             >
               {isAddingBank ? "Adding Bank..." : "Add Bank"}
@@ -237,7 +268,9 @@ export default function WithdrawalsPage() {
                 </div>
                 <div className="text-right">
                   <p className="font-bold">${Number(w.amount).toFixed(2)}</p>
-                  <p className="text-xs capitalize text-brand-gray">{w.status}</p>
+                  <p className="text-xs capitalize text-brand-gray">
+                    {w.status}
+                  </p>
                 </div>
               </li>
             ))}
