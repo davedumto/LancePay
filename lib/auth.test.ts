@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { verifyApiKey, verifyAuthToken } from './auth'
+import {
+  verifyApiKey,
+  verifyApiKeyWithReason,
+  verifyAuthToken,
+  API_KEY_REJECTION_CODES,
+} from './auth'
 
 const { mockPrivyVerify } = vi.hoisted(() => ({
   mockPrivyVerify: vi.fn(),
@@ -300,6 +305,70 @@ describe('verifyApiKey', () => {
 
       expect(result).not.toBeNull()
     })
+  })
+})
+
+describe('verifyApiKeyWithReason (#2237)', () => {
+  it('returns a stable EXPIRED code when deactivatesAt is in the past', async () => {
+    const expiredKey = { ...mockApiKeyRecord, deactivatesAt: new Date(Date.now() - 1000) }
+    vi.mocked(prisma.apiKey.findUnique).mockResolvedValue(expiredKey as any)
+
+    const result = await verifyApiKeyWithReason(mockRawKey)
+
+    expect(result).toEqual({ ok: false, code: API_KEY_REJECTION_CODES.EXPIRED })
+  })
+
+  it('returns a stable INACTIVE code for a deactivated key, distinct from EXPIRED', async () => {
+    const inactiveKey = { ...mockApiKeyRecord, isActive: false }
+    vi.mocked(prisma.apiKey.findUnique).mockResolvedValue(inactiveKey as any)
+
+    const result = await verifyApiKeyWithReason(mockRawKey)
+
+    expect(result).toEqual({ ok: false, code: API_KEY_REJECTION_CODES.INACTIVE })
+  })
+
+  it('returns a stable NOT_FOUND code when no key matches', async () => {
+    vi.mocked(prisma.apiKey.findUnique).mockResolvedValue(null)
+
+    const result = await verifyApiKeyWithReason(mockRawKey)
+
+    expect(result).toEqual({ ok: false, code: API_KEY_REJECTION_CODES.NOT_FOUND })
+  })
+
+  it('returns a stable NOT_FOUND code when no raw key is supplied', async () => {
+    const result = await verifyApiKeyWithReason(null)
+    expect(result).toEqual({ ok: false, code: API_KEY_REJECTION_CODES.NOT_FOUND })
+  })
+
+  it('returns a stable ERROR code when the database lookup throws', async () => {
+    vi.mocked(prisma.apiKey.findUnique).mockRejectedValue(new Error('db down'))
+
+    const result = await verifyApiKeyWithReason(mockRawKey)
+
+    expect(result).toEqual({ ok: false, code: API_KEY_REJECTION_CODES.ERROR })
+  })
+
+  it('returns ok:true with the userId and apiKey for a valid, unexpired key', async () => {
+    vi.mocked(prisma.apiKey.findUnique).mockResolvedValue(mockApiKeyRecord as any)
+    vi.mocked(prisma.apiKey.update).mockResolvedValue({} as any)
+
+    const result = await verifyApiKeyWithReason(mockRawKey)
+
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.userId).toBe(mockApiKeyRecord.userId)
+      expect(result.apiKey.id).toBe(mockApiKeyRecord.id)
+    }
+  })
+
+  it('still throttles lastUsedAt writes the same way verifyApiKey does', async () => {
+    const recentlyUsedKey = { ...mockApiKeyRecord, lastUsedAt: new Date() }
+    vi.mocked(prisma.apiKey.findUnique).mockResolvedValue(recentlyUsedKey as any)
+
+    const result = await verifyApiKeyWithReason(mockRawKey)
+
+    expect(result.ok).toBe(true)
+    expect(prisma.apiKey.update).not.toHaveBeenCalled()
   })
 })
 
