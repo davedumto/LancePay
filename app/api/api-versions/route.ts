@@ -1,43 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  API_VERSIONS,
+  DEFAULT_API_VERSION,
+  type ApiVersionInfo,
+  type ApiVersionsResponse,
+} from "@/lib/api-versions";
 
-export interface ApiVersionInfo {
-  version: string;
-  status: "active" | "deprecated" | "sunset";
-  releaseDate: string;
-  sunsetDate: string | null;
-  changelogUrl: string;
-}
-
-export interface ApiVersionsResponse {
-  defaultVersion: string;
-  versions: ApiVersionInfo[];
-}
-
-export const API_VERSIONS: ApiVersionInfo[] = [
-  {
-    version: "2026-04-01",
-    status: "active",
-    releaseDate: "2026-04-01",
-    sunsetDate: null,
-    changelogUrl: "https://docs.lancepay.xyz/changelog/2026-04-01",
-  },
-  {
-    version: "2025-10-01",
-    status: "deprecated",
-    releaseDate: "2025-10-01",
-    sunsetDate: "2026-10-01",
-    changelogUrl: "https://docs.lancepay.xyz/changelog/2025-10-01",
-  },
-  {
-    version: "2025-01-01",
-    status: "sunset",
-    releaseDate: "2025-01-01",
-    sunsetDate: "2025-12-31",
-    changelogUrl: "https://docs.lancepay.xyz/changelog/2025-01-01",
-  },
-];
-
-export const DEFAULT_API_VERSION = "2026-04-01";
+export type { ApiVersionInfo, ApiVersionsResponse };
+export { API_VERSIONS, DEFAULT_API_VERSION };
 
 export async function GET(_request: NextRequest) {
   try {
