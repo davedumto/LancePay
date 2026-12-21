@@ -133,6 +133,7 @@ model User {
   emergencyRecoveryRequestApprovals EmergencyRecoveryRequestApproval[]
   ledgerDriftFindings               LedgerDriftFinding[]
   driftCorrectionProposals          LedgerDriftCorrectionProposal[]    @relation("DriftCorrectionProposer")
+  driftCorrectionReviews            LedgerDriftCorrectionProposal[]    @relation("DriftCorrectionReviewer")
   bankStatementLines                BankStatementLine[]
   manualPaymentsReconciled          ManualPayment[]                    @relation("ManualPaymentReconciler")
   invoiceFxLocks                    InvoiceFxLock[]
@@ -285,12 +286,20 @@ model LedgerDriftCorrectionProposal {
   status         String    @default("pending") @db.VarChar(20)
   createdAt      DateTime  @default(now())
   reviewedAt     DateTime?
+  // Second-admin approval. reviewedById is nullable (not yet reviewed);
+  // beforeBalance/afterBalance are nullable because they are only known
+  // once a reviewer actually applies the correction, not at proposal time.
+  reviewedById   String?
+  beforeBalance  Decimal?  @db.Decimal(18, 7)
+  afterBalance   Decimal?  @db.Decimal(18, 7)
 
   driftFinding LedgerDriftFinding @relation(fields: [driftFindingId], references: [id], onDelete: Restrict)
   proposedBy   User               @relation("DriftCorrectionProposer", fields: [proposedById], references: [id], onDelete: Restrict)
+  reviewedBy   User?              @relation("DriftCorrectionReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
 
   @@index([driftFindingId, status])
   @@index([proposedById])
+  @@index([reviewedById])
   @@index([status, createdAt])
 }
 
