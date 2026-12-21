@@ -39,6 +39,16 @@ const DEFAULT_SWEEP_INTERVAL_MS = 60_000
  * AND keys whose stored value is `null` — a stored `null` is a hit for
  * `has` but indistinguishable from a miss through `get`. Use `getEntry`
  * when the found flag matters.
+ *
+ * Intended use: the module-level `sharedCache` singleton is a single
+ * in-process store shared across unrelated features (feature flags, kill
+ * switches, price lookups, etc.) to avoid each one maintaining its own Map.
+ * Callers MUST avoid key collisions across features — prefer
+ * `sharedCache.namespace('<feature>')` over hand-rolled key prefixes so a
+ * missed prefix can't silently read/clobber another feature's entry. It is
+ * process-local (not shared across serverless instances or requests to
+ * different pods) — use it for cheap, short-lived memoization, not as a
+ * source of truth or a cross-instance cache.
  */
 export class SharedCache {
   private store = new Map<string, CacheEntry>()
@@ -146,6 +156,54 @@ export class SharedCache {
       this.store.delete(oldest)
       this.evicted++
     }
+  }
+
+  /**
+   * Returns a view of this cache whose keys are automatically prefixed with
+   * `${namespace}:`. All namespaces still share the same underlying store,
+   * size cap and TTL sweep — this only prevents key collisions between
+   * features (e.g. `feature-flags` vs `kill-switches`) that pick the same
+   * raw key, it does not partition capacity per feature.
+   */
+  namespace(namespace: string): NamespacedSharedCache {
+    return new NamespacedSharedCache(this, namespace)
+  }
+}
+
+/**
+ * Namespaced view over a `SharedCache`. See `SharedCache.namespace()`.
+ * Use one instance per feature (e.g. `sharedCache.namespace('feature-flags')`)
+ * instead of hand-prefixing keys, so a forgotten prefix can't collide with
+ * another feature's keys.
+ */
+export class NamespacedSharedCache {
+  constructor(
+    private readonly cache: SharedCache,
+    private readonly ns: string
+  ) {}
+
+  private key(key: string): string {
+    return `${this.ns}:${key}`
+  }
+
+  set<T>(key: string, value: T, ttlMs?: number): void {
+    this.cache.set(this.key(key), value, ttlMs)
+  }
+
+  get<T>(key: string): T | null {
+    return this.cache.get<T>(this.key(key))
+  }
+
+  getEntry<T>(key: string): { found: boolean; value?: T } {
+    return this.cache.getEntry<T>(this.key(key))
+  }
+
+  delete(key: string): boolean {
+    return this.cache.delete(this.key(key))
+  }
+
+  has(key: string): boolean {
+    return this.cache.has(this.key(key))
   }
 }
 
