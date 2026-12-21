@@ -2481,6 +2481,25 @@ model WithdrawalLedgerAudit {
   @@index([createdAt])
 }
 
+/// A scheduled, aggregate comparison of the sum of every user's
+/// UserWithdrawalBalance.availableUsdc (the ledger's expected treasury
+/// liability) against the treasury wallet's actual on-chain USDC balance.
+/// Distinct from WithdrawalLedgerAudit (per-user, drift reconciled inline at
+/// withdrawal time) and LedgerDriftFinding (per-wallet, transaction-derived):
+/// this is the only check comparing the aggregate ledger to the treasury
+/// wallet itself.
+model TreasuryReconciliation {
+  id                String   @id @default(uuid())
+  expectedLiability Decimal  @db.Decimal(18, 7)
+  onChainBalance    Decimal  @db.Decimal(18, 7)
+  driftAmount       Decimal  @db.Decimal(18, 7)
+  threshold         Decimal  @db.Decimal(18, 7)
+  alerted           Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 model PushSubscription {
   id        String   @id @default(uuid())
   userId    String
@@ -2502,6 +2521,8 @@ model SystemConfig {
   updatedBy String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
 /// Durable idempotency claim for money-moving POST handlers
 /// (see lib/idempotency.ts). One row per (userId, scope, key); the unique
 /// constraint is what makes concurrent claims safe across instances.
