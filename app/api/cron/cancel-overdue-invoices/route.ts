@@ -2,7 +2,7 @@ import { logger, logError } from "@/lib/logger";
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { sendInvoiceCancelledEmail } from '@/lib/email'
-import { logAuditEvent } from '@/lib/audit'
+import { logAuditEvent, resolveAuditRequestId } from '@/lib/audit'
 import { assertInvoiceTransition } from '@/lib/invoice-status'
 
 export async function GET(request: Request) {
@@ -11,6 +11,8 @@ export async function GET(request: Request) {
     if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
+
+    const requestId = resolveAuditRequestId(request.headers)
 
     try {
         const ninetyDaysAgo = new Date()
@@ -58,6 +60,7 @@ export async function GET(request: Request) {
                         'invoice.auto_cancelled',
                         null, // system actor
                         { reason: 'Auto-cancelled: 90 days overdue' },
+                        requestId,
                         tx
                     )
                 })

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
-import { extractRequestMetadata, logAuditEvent } from '@/lib/audit'
+import { extractRequestMetadata, logAuditEvent, resolveAuditRequestId } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 import { assertInvoiceTransition } from '@/lib/invoice-status'
 
@@ -102,12 +102,18 @@ export async function POST(
       },
     })
 
-    await logAuditEvent(id, 'invoice.voided', user.id, {
-      ...extractRequestMetadata(request.headers),
-      previousStatus: invoice.status,
-      nextStatus: VOIDED_STATUS,
-      reason,
-    })
+    await logAuditEvent(
+      id,
+      'invoice.voided',
+      user.id,
+      {
+        ...extractRequestMetadata(request.headers),
+        previousStatus: invoice.status,
+        nextStatus: VOIDED_STATUS,
+        reason,
+      },
+      resolveAuditRequestId(request.headers),
+    )
 
     return NextResponse.json({
       invoice: {

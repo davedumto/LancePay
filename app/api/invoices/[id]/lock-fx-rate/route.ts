@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Decimal } from '@prisma/client/runtime/library'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
-import { extractRequestMetadata, logAuditEvent } from '@/lib/audit'
+import { extractRequestMetadata, logAuditEvent, resolveAuditRequestId } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 import { convertAmount, findFxRate } from '@/lib/fx-rates'
 import {
@@ -170,6 +170,7 @@ export async function POST(
           lockedAmount: lock.lockedAmount.toString(),
           expiresAt: lock.expiresAt.toISOString(),
         },
+        resolveAuditRequestId(request.headers),
         tx,
       )
 

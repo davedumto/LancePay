@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
-import { logAuditEvent } from '@/lib/audit'
+import { logAuditEvent, resolveAuditRequestId } from '@/lib/audit'
 
 // POST /api/referral-earnings/[id]/clawback
 // Reverses a ReferralEarning when the originating invoice is refunded or voided.
@@ -102,6 +102,7 @@ export async function POST(
           totalReversedUsdc,
           adminOverride,
         },
+        resolveAuditRequestId(request.headers),
         tx,
       )
 

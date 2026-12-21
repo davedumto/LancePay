@@ -1,6 +1,7 @@
 import crypto, { createHmac } from "crypto";
 import { prisma } from "@/lib/db";
 import { resolveClientIp } from "@/lib/client-ip";
+import { resolveRequestId } from "@/lib/request-id";
 
 const AUDIT_SECRET =
   process.env.AUDIT_SECRET || "default-audit-secret-change-in-production";
@@ -9,6 +10,46 @@ interface AuditMetadata {
   ip?: string;
   userAgent?: string;
   [key: string]: unknown;
+}
+
+/**
+ * Every event type a route is allowed to log. Keeping this as a typed list
+ * (rather than letting callers pass an arbitrary string) is what makes audit
+ * logs queryable and lets `isKnownAuditAction` catch a typo'd or
+ * never-registered action at the call site instead of silently writing a
+ * one-off string that nothing can filter on later.
+ */
+export const AUDIT_ACTIONS = [
+  "invoice.paid",
+  "invoice.viewed",
+  "invoice.tip_added",
+  "invoice.voided",
+  "invoice.write_off",
+  "invoice.credit_applied",
+  "invoice.auto_cancelled",
+  "invoice.allocations_rebalanced",
+  "invoice.fx_rate_locked",
+  "invoice.signature.requested",
+  "manual_payment.reconciled",
+  "referral_earning_clawed_back",
+] as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+export function isKnownAuditAction(value: string): value is AuditAction {
+  return (AUDIT_ACTIONS as readonly string[]).includes(value);
+}
+
+/**
+ * Resolves the request id to stamp on an audit entry from the inbound
+ * request's `x-request-id` header (set by `middleware.ts` for every request,
+ * generating one when the client didn't send one) — so every audit entry
+ * logged from an HTTP route always carries a real, non-empty request id.
+ * Jobs with no inbound request (cron) pass a fixed job identifier instead;
+ * see call sites.
+ */
+export function resolveAuditRequestId(headers: Headers): string {
+  return resolveRequestId(headers.get("x-request-id"));
 }
 
 /**
@@ -90,13 +131,34 @@ export function verifySignature(
   return crypto.timingSafeEqual(expectedBuf, suppliedBuf);
 }
 
+/**
+ * Logs one audit event for an invoice.
+ *
+ * `eventType` is restricted to {@link AuditAction} so a route can only log an
+ * action that's in the known list — see `isKnownAuditAction`. `requestId`
+ * must be provided on every call: routes get one from
+ * {@link resolveAuditRequestId}, and a job with no inbound HTTP request (a
+ * cron handler) passes a fixed job identifier instead (e.g.
+ * `"cron:cancel-overdue-invoices"`) so every row still carries something to
+ * correlate against logs, even without a real per-request id.
+ */
 export async function logAuditEvent(
   invoiceId: string,
-  eventType: string,
+  eventType: AuditAction,
   actorId: string | null,
   metadata: AuditMetadata | null,
+  requestId: string,
   tx?: any,
 ) {
+  if (!isKnownAuditAction(eventType)) {
+    // TypeScript already blocks this for in-repo callers; this only catches
+    // a value that reached here via an `any`/untyped path at runtime.
+    throw new Error(`logAuditEvent: "${eventType}" is not a registered AuditAction`);
+  }
+  if (!requestId) {
+    throw new Error("logAuditEvent: requestId is required");
+  }
+
   const timestamp = new Date().toISOString();
   const signature = generateSignature(
     invoiceId,
@@ -113,6 +175,7 @@ export async function logAuditEvent(
       eventType,
       actorId,
       metadata: metadata ?? undefined,
+      requestId,
       signature,
       // Persist the exact timestamp that was signed so verifySignature can
       // reproduce the payload from the stored row.

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
-import { logAuditEvent, extractRequestMetadata } from '@/lib/audit'
+import { logAuditEvent, extractRequestMetadata, resolveAuditRequestId } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 
 export async function POST(
@@ -40,7 +40,14 @@ export async function POST(
       where: { id },
       data: { amount: { increment: amount } },
     })
-    await logAuditEvent(id, 'invoice.tip_added', user.id, extractRequestMetadata(request.headers), prisma)
+    await logAuditEvent(
+      id,
+      'invoice.tip_added',
+      user.id,
+      extractRequestMetadata(request.headers),
+      resolveAuditRequestId(request.headers),
+      prisma,
+    )
     return NextResponse.json({ tip: { amount, currency: invoice.currency }, invoice: {
       id: updated.id,
       amount: Number(updated.amount),
