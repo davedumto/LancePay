@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { fetchPublicUrl } from './ssrf-guard'
 
 /**
  * Webhook delivery retry configuration.
@@ -61,7 +62,10 @@ export async function attemptWebhookDelivery(params: {
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), 30000) // 30 second timeout
 
-    const response = await fetch(targetUrl, {
+    // Re-validate the destination immediately before the request (not just
+    // at webhook-registration time) to prevent DNS rebinding, and validate
+    // every redirect hop rather than letting fetch follow them unchecked.
+    const response = await fetchPublicUrl(targetUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
