@@ -138,6 +138,7 @@ model User {
   manualPaymentsReconciled          ManualPayment[]                    @relation("ManualPaymentReconciler")
   invoiceFxLocks                    InvoiceFxLock[]
   pushSubscriptions                 PushSubscription[]
+  trialBalanceSnapshots             TrialBalanceSnapshot[]
 }
 
 model KycApplication {
@@ -1745,6 +1746,31 @@ model FxRateSnapshot {
 
   @@index([fromCurrency, toCurrency, capturedAt])
   @@index([capturedAt])
+}
+
+/// Daily point-in-time snapshot of a user's multi-currency trial balance, so
+/// a historical date can be served without recomputing from JournalEntry
+/// rows and re-resolving a (possibly now-superseded) FX rate every time.
+/// `asOfDate` is truncated to a UTC day; (userId, reportingCurrency,
+/// asOfDate) is unique per day. `lines`/`rateSource` mirror the route's
+/// live response shape exactly, so serving from a snapshot vs. computing
+/// live produces an identical payload.
+model TrialBalanceSnapshot {
+  id                String   @id @default(uuid())
+  userId            String
+  reportingCurrency String   @db.VarChar(8)
+  asOfDate          DateTime @db.Date
+  rateSource        Json?
+  lines             Json
+  totalDebits       Decimal  @db.Decimal(18, 6)
+  totalCredits      Decimal  @db.Decimal(18, 6)
+  balanced          Boolean
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, reportingCurrency, asOfDate])
+  @@index([asOfDate])
 }
 
 /// An exchange rate frozen against an invoice. The rate itself lives on the

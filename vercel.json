@@ -37,6 +37,10 @@
         {
             "path": "/api/cron/purge-expired-kyc-documents",
             "schedule": "0 4 * * *"
+        },
+        {
+            "path": "/api/cron/snapshot-trial-balances",
+            "schedule": "30 1 * * *"
         }
     ]
 }

@@ -7,6 +7,7 @@ vi.mock('@/lib/db', () => ({
     user: { findUnique: vi.fn() },
     journalEntry: { findMany: vi.fn() },
     fxRateSnapshot: { findFirst: vi.fn() },
+    trialBalanceSnapshot: { findUnique: vi.fn(), upsert: vi.fn() },
   },
 }))
 vi.mock('@/lib/auth', () => ({ verifyAuthToken: vi.fn() }))
@@ -26,6 +27,12 @@ beforeEach(() => {
   vi.mocked(verifyAuthToken).mockResolvedValue({ userId: 'privy-1' } as any)
   vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'user-1' } as any)
   vi.mocked(prisma.journalEntry.findMany).mockResolvedValue([])
+  // Every test below uses a past (finalized) asOf or the current default,
+  // so the route's snapshot lookup is always reached: default to a cache
+  // miss, falling through to the same live computation these tests assert
+  // on, with upsert resolved so the backfill write doesn't hang.
+  vi.mocked(prisma.trialBalanceSnapshot.findUnique).mockResolvedValue(null)
+  vi.mocked(prisma.trialBalanceSnapshot.upsert).mockResolvedValue({} as any)
 })
 
 describe('GET /api/ledger/multi-currency-trial-balance', () => {
@@ -84,5 +91,43 @@ describe('GET /api/ledger/multi-currency-trial-balance', () => {
     expect((await GET(new NextRequest('http://localhost/api/ledger/multi-currency-trial-balance'))).status).toBe(401)
     vi.mocked(prisma.journalEntry.findMany).mockRejectedValue(new Error('database unavailable'))
     expect((await GET(request())).status).toBe(500)
+  })
+
+  it('serves a finalized day straight from a stored snapshot, skipping journal/fx reads', async () => {
+    vi.mocked(prisma.trialBalanceSnapshot.findUnique).mockResolvedValue({
+      asOfDate: new Date('2026-09-02T00:00:00Z'),
+      reportingCurrency: 'USDC',
+      rateSource: null,
+      lines: [{ account: 'cash', debits: 50, credits: 0, balance: 50, discrepancy: true }],
+      totalDebits: 50,
+      totalCredits: 0,
+      balanced: false,
+    } as any)
+
+    const body = await (await GET(request('?asOf=2026-09-02T00:00:00Z'))).json()
+
+    expect(body.totalDebits).toBe(50)
+    expect(prisma.journalEntry.findMany).not.toHaveBeenCalled()
+  })
+
+  it('bypasses a stored snapshot and re-persists it when recompute=true is passed', async () => {
+    vi.mocked(prisma.trialBalanceSnapshot.findUnique).mockResolvedValue({
+      asOfDate: new Date('2026-09-02T00:00:00Z'),
+      reportingCurrency: 'USDC',
+      rateSource: null,
+      lines: [],
+      totalDebits: 999,
+      totalCredits: 999,
+      balanced: true,
+    } as any)
+    vi.mocked(prisma.journalEntry.findMany).mockResolvedValue([
+      { debitAccount: 'cash', creditAccount: 'revenue', amount: 100, currency: 'USDC' },
+    ] as any)
+
+    const body = await (await GET(request('?asOf=2026-09-02T00:00:00Z&recompute=true'))).json()
+
+    expect(body.totalDebits).toBe(100)
+    expect(prisma.journalEntry.findMany).toHaveBeenCalled()
+    expect(prisma.trialBalanceSnapshot.upsert).toHaveBeenCalled()
   })
 })
