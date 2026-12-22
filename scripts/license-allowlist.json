@@ -1,0 +1,10 @@
+[
+  {
+    "package": "@img/sharp-libvips-*",
+    "reason": "LGPL-3.0 binaries shipped with sharp (next/image). Dynamically linked, unmodified upstream builds; standard practice for Next.js apps using the built-in image optimizer."
+  },
+  {
+    "package": "rpc-websockets",
+    "reason": "LGPL-3.0 transitive dependency of @stellar/stellar-sdk used for Horizon websocket subscriptions. Unmodified upstream package; replacing it would require forking the SDK."
+  }
+]

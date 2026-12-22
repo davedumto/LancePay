@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { AppError, withApiErrors } from '@/lib/app-error'
 
 const SELECT_FIELDS = {
   id: true,
@@ -25,26 +26,25 @@ const SELECT_FIELDS = {
  * Cancel a recurring subscription. Supports canceling immediately or at the end of the current billing period.
  * Rejects cancelling a subscription that is already cancelled.
  */
-export async function POST(
+export const POST = withApiErrors(async (
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
-) {
-  try {
+) => {
     const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
-    if (!authToken) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!authToken) throw AppError.unauthorized()
 
     const claims = await verifyAuthToken(authToken)
-    if (!claims) return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
+    if (!claims) throw AppError.unauthorized('Invalid token')
 
     const user = await prisma.user.findUnique({
       where: { privyId: claims.userId },
       select: { id: true },
     })
-    if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    if (!user) throw AppError.notFound('User not found')
 
     const { id } = await params
     if (!id || !id.trim()) {
-      return NextResponse.json({ error: 'Subscription ID is required' }, { status: 400 })
+      throw AppError.badRequest('Subscription ID is required')
     }
 
     const subscription = await prisma.subscription.findFirst({
@@ -53,21 +53,17 @@ export async function POST(
     })
 
     if (!subscription) {
-      return NextResponse.json({ error: 'Subscription not found' }, { status: 404 })
+      throw AppError.notFound('Subscription not found')
     }
 
     // Check if already cancelled
     if (subscription.status === 'cancelled') {
-      return NextResponse.json(
-        {
-          error: 'Subscription is already cancelled',
-          subscription: {
-            ...subscription,
-            amount: Number(subscription.amount),
-          },
+      throw new AppError(409, 'ALREADY_CANCELLED', 'Subscription is already cancelled', undefined, {
+        subscription: {
+          ...subscription,
+          amount: Number(subscription.amount),
         },
-        { status: 409 },
-      )
+      })
     }
 
     // Parse request body for cancellation option
@@ -105,8 +101,4 @@ export async function POST(
         amount: Number(updatedSubscription.amount),
       },
     })
-  } catch (error) {
-    logger.error({ err: error }, 'POST /api/subscriptions/[id]/cancel error')
-    return NextResponse.json({ error: 'Failed to cancel subscription' }, { status: 500 })
-  }
-}
+})

@@ -2,6 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import {
+  claimIdempotency,
+  completeIdempotency,
+  releaseIdempotency,
+  hashIdempotencyBody,
+  type IdempotencyClaim,
+} from '@/lib/idempotency'
+
 
 async function getAuthenticatedUser(request: NextRequest) {
   const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
@@ -65,6 +73,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  let __idemClaim: IdempotencyClaim | null = null
   try {
     const user = await getAuthenticatedUser(request)
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -76,6 +85,33 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 
+    // Shared idempotency: repeat submissions with the same key replay the
+    // stored response; a different body under the same key is a 409.
+    const __idemKey = request.headers.get('idempotency-key') ?? (body as any)?.idempotencyKey
+    if (typeof __idemKey === 'string' && __idemKey.length > 0) {
+      __idemClaim = {
+        userId: user.id,
+        scope: 'POST /api/manual-payments',
+        key: __idemKey,
+        requestHash: hashIdempotencyBody(body),
+      }
+      const __idem = await claimIdempotency(__idemClaim)
+      if (__idem.kind === 'replay') {
+        return NextResponse.json(__idem.body, { status: __idem.status })
+      }
+      if (__idem.kind === 'mismatch') {
+        return NextResponse.json(
+          { error: 'Idempotency key was already used with a different request body' },
+          { status: 409 },
+        )
+      }
+      if (__idem.kind === 'in-progress') {
+        return NextResponse.json(
+          { error: 'A request with this idempotency key is already in progress' },
+          { status: 409 },
+        )
+      }
+    }
     const {
       invoiceId,
       amountPaid,
@@ -147,17 +183,21 @@ export async function POST(request: NextRequest) {
       },
     })
 
-    return NextResponse.json(
-      {
-        manualPayment: {
-          ...payment,
-          amountPaid: payment.amountPaid.toString(),
-          createdAt: payment.createdAt.toISOString(),
-        },
+    const __idemResponse = {
+      manualPayment: {
+        ...payment,
+        amountPaid: payment.amountPaid.toString(),
+        createdAt: payment.createdAt.toISOString(),
       },
-      { status: 201 },
-    )
+    }
+    if (__idemClaim) {
+      await completeIdempotency(__idemClaim, { status: 201, body: __idemResponse })
+    }
+    return NextResponse.json(__idemResponse, { status: 201 })
   } catch (error) {
+    if (__idemClaim) {
+      await releaseIdempotency(__idemClaim)
+    }
     logger.error({ err: error }, 'POST /api/manual-payments error')
     return NextResponse.json({ error: 'Failed to record manual payment' }, { status: 500 })
   }

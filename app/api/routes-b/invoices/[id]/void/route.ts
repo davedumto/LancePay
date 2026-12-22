@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { extractRequestMetadata, logAuditEvent } from '@/lib/audit'
 import { logger } from '@/lib/logger'
+import { assertInvoiceTransition } from '@/lib/invoice-status'
 
 // POST /api/routes-b/invoices/[id]/void — void an invoice with a reason
 
@@ -81,6 +82,7 @@ export async function POST(
       return NextResponse.json({ invoice })
     }
 
+    assertInvoiceTransition(invoice.status, 'voided', 'POST /api/routes-b/invoices/[id]/void')
     const updatedInvoice = await prisma.invoice.update({
       where: { id },
       data: {

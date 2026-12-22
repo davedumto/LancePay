@@ -1,4 +1,22 @@
 {
+    "regions": ["iad1"],
+    "functions": {
+        "app/api/cron/**/route.ts": {
+            "maxDuration": 60
+        },
+        "app/api/webhooks/**/route.ts": {
+            "maxDuration": 30
+        },
+        "app/api/invoices/[id]/pdf/route.ts": {
+            "maxDuration": 60
+        },
+        "app/api/routes-b/clients/[id]/statement/pdf/route.ts": {
+            "maxDuration": 60
+        },
+        "app/api/routes-b/invoices/[id]/regenerate-pdf/route.ts": {
+            "maxDuration": 60
+        }
+    },
     "crons": [
         {
             "path": "/api/cron/cancel-overdue-invoices",
@@ -11,8 +29,14 @@
         {
             "path": "/api/cron/recompute-trust-scores",
             "schedule": "15 * * * *"
+        },
+        {
             "path": "/api/cron/execute-account-deletions",
             "schedule": "0 3 * * *"
+        },
+        {
+            "path": "/api/cron/purge-expired-kyc-documents",
+            "schedule": "0 4 * * *"
         }
     ]
 }

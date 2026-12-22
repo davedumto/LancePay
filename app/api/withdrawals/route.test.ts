@@ -224,7 +224,7 @@ describe("POST /api/withdrawals", () => {
     );
     expect(res.status).toBe(403);
     const json = await res.json();
-    expect(json.code).toBe("KYC_NOT_FOUND");
+    expect(json.error.code).toBe("KYC_NOT_FOUND");
     expect(debitDelegatedUSDC).not.toHaveBeenCalled();
   });
 
@@ -238,7 +238,7 @@ describe("POST /api/withdrawals", () => {
     );
     expect(res.status).toBe(403);
     const json = await res.json();
-    expect(json.code).toBe("KYC_PENDING");
+    expect(json.error.code).toBe("KYC_PENDING");
     expect(debitDelegatedUSDC).not.toHaveBeenCalled();
   });
 
@@ -252,7 +252,7 @@ describe("POST /api/withdrawals", () => {
     );
     expect(res.status).toBe(403);
     const json = await res.json();
-    expect(json.code).toBe("KYC_REJECTED");
+    expect(json.error.code).toBe("KYC_REJECTED");
     expect(debitDelegatedUSDC).not.toHaveBeenCalled();
   });
 
@@ -274,7 +274,7 @@ describe("POST /api/withdrawals", () => {
     );
     expect(res.status).toBe(403);
     const json = await res.json();
-    expect(json.code).toBe("SANCTIONS_REQUIRED");
+    expect(json.error.code).toBe("SANCTIONS_REQUIRED");
     expect(debitDelegatedUSDC).not.toHaveBeenCalled();
     expect(initiateOfframp).not.toHaveBeenCalled();
   });
@@ -293,8 +293,8 @@ describe("POST /api/withdrawals", () => {
     );
     expect(res.status).toBe(403);
     const json = await res.json();
-    expect(json.code).toBe("SANCTIONS_BLOCKED");
-    expect(json.status).toBe("flagged");
+    expect(json.error.code).toBe("SANCTIONS_BLOCKED");
+    expect(json.error.details.status).toBe("flagged");
     expect(debitDelegatedUSDC).not.toHaveBeenCalled();
     expect(initiateOfframp).not.toHaveBeenCalled();
   });
@@ -313,8 +313,8 @@ describe("POST /api/withdrawals", () => {
     );
     expect(res.status).toBe(403);
     const json = await res.json();
-    expect(json.code).toBe("SANCTIONS_BLOCKED");
-    expect(json.status).toBe("under_review");
+    expect(json.error.code).toBe("SANCTIONS_BLOCKED");
+    expect(json.error.details.status).toBe("under_review");
     expect(debitDelegatedUSDC).not.toHaveBeenCalled();
     expect(initiateOfframp).not.toHaveBeenCalled();
   });

@@ -103,12 +103,14 @@ git push origin feat-add-currency-converter
 2. Click "Pull Requests" → "New Pull Request"
 3. Click "compare across forks"
 4. Select your fork and branch
-5. Fill out the PR template with:
+5. Fill out the PR template (`.github/pull_request_template.md` — applied automatically) with:
    - **Title:** Clear, descriptive title (e.g., "Add Yellow Card withdrawal integration")
    - **Description:** What changes you made and why
    - **Related Issue:** Link to any related issues (e.g., "Closes #123")
    - **Testing:** How you tested your changes
-6. Click "Create Pull Request"
+   - **Money-Path Review Checklist:** If your change touches withdrawals, payout batches, collective wallets, webhooks/settlement, fees, auth, contracts, or `prisma/schema.prisma`, complete every item — tests, `Decimal` money handling, idempotency, authN/authZ, and audit logging — or explain why it does not apply
+6. Request review from the [CODEOWNERS](./.github/CODEOWNERS) for the paths you touched; `main` requires code-owner approval before merge (see `docs/DEVOPS.md` → Branch protection & required reviews)
+7. Click "Create Pull Request"
 
 ---
 
@@ -122,6 +124,22 @@ Vitest is configured to run tests matching the following include patterns (`vite
 
 All new and existing unit/integration tests must reside within one of these paths (`tests/`, `app/`, or `lib/`) using the `.test.ts` naming convention. Test files placed outside these configured globs are not executed by the CI test runner and will fail the repository test guard check.
 
+## ♿ Accessibility Checklist
+
+`eslint-plugin-jsx-a11y` recommended rules run at **error** level on all files
+under `app/` and `components/` (see `eslint.config.mjs`). The public pay page
+(`app/pay/[invoiceId]`) additionally has axe-core coverage in
+`page.a11y.test.tsx` for the loading, ready, error, and success states.
+
+When touching UI code, verify:
+
+- [ ] Interactive elements are real `<button>`/`<a>` (or have correct roles) and are keyboard reachable
+- [ ] Icon-only controls have an accessible name (`aria-label` or visible text); decorative icons are `aria-hidden="true"`
+- [ ] Status changes move focus to the new state (see `stateHeadingRef` pattern in the pay page) or use `aria-live` regions
+- [ ] Color is never the only signal for errors/success — pair with text or icons
+- [ ] Form inputs have associated `<label>`s or `aria-label`s
+- [ ] New public-facing states get an axe check in the relevant `*.a11y.test.tsx`
+
 ## 🔍 Pull Request Guidelines
 
 ### Before Submitting
@@ -129,6 +147,7 @@ All new and existing unit/integration tests must reside within one of these path
 - [ ] Code follows the [Code Style Guide](./docs/CODE_STYLE.md)
 - [ ] Changes have been tested locally
 - [ ] No console errors or warnings
+- [ ] No secrets committed — gitleaks (incl. the Stellar key rule) must pass; see [docs/SECRET_SCANNING.md](./docs/SECRET_SCANNING.md)
 - [ ] Documentation updated if needed
 - [ ] Commit messages are clear and descriptive
 
@@ -166,7 +185,7 @@ Add screenshots for UI changes
 
 ### Prerequisites
 
-- Node.js 20+ (see `engines` in package.json)
+- Node.js 22 (see `.nvmrc` — run `nvm use`; `engines` in package.json enforces `>=22 <23` via `engine-strict`)
 - npm 10+ — this repo is **npm-only**: `packageManager` is pinned and CI
   installs with `npm ci`. Do not commit `pnpm-lock.yaml`, `yarn.lock` or
   `bun.lock*`; a CI check rejects them. If you use corepack,
@@ -260,6 +279,41 @@ Available scripts:
   ```bash
   npx tsx scripts/verify-moonpay-webhook.ts
   ```
+- **`scripts/route-audit.mjs`**: Inventories every `app/api/**/route.ts` for auth helpers, rate limiting and input validation, sorted by risk (money-moving write routes first). Use it to prioritize hardening work.
+  ```bash
+  npm run audit:routes          # table
+  node scripts/route-audit.mjs --json   # machine-readable for trend tracking
+  ```
+- **`scripts/check-route-tests.mjs`**: Fails when a PR adds a route handler without a colocated `*.test.ts(x)`; `// route-test-exempt: <reason>` opts out. Runs automatically in CI.
+- **`scripts/check-licenses.mjs`** / **`scripts/check-unused-deps.mjs`**: Dependency review checks (see below).
+- **`scripts/check-user-scoped-queries.mjs`**: Static analysis that fails when a route handler reads or writes a user-scoped model (`Invoice`, `BankAccount`, `Transaction`, withdrawals, API keys, webhooks, …) without a `userId`/ownership filter. Findings must be fixed or explicitly allowlisted.
+  ```bash
+  node scripts/check-user-scoped-queries.mjs          # report findings
+  node scripts/check-user-scoped-queries.mjs --emit-allowlist   # regenerate allowlist
+  ```
+
+---
+
+## 🛡️ Data-Access Guardrails
+
+Two automated checks protect the data layer. Both run in CI via the test suite and must pass before merge.
+
+### Money-moving models are lib-only (`lancepay/money-models-lib-only`)
+
+Direct `prisma` access to money-moving models — `Transaction`, `WithdrawalTransaction`, `UserWithdrawalBalance`, `WithdrawalLedgerAudit` — is **forbidden in `app/` code** (route handlers, components). All reads and writes must go through service functions in `lib/` (e.g. `lib/withdrawal-ledger.ts`) so balance invariants, idempotency, and audit logging stay in one place.
+
+- The ESLint rule `lancepay/money-models-lib-only` (see `eslint-rules/money-models-lib-only.mjs`) reports violations as errors.
+- Existing violations are grandfathered in `eslint-rules/money-models-lib-only.allowlist.json`. **This list is a shrinking target**: remove entries as routes are migrated to lib services. Never add new entries — new money-moving logic belongs in `lib/` from the start.
+- Route handlers should only parse, authorize, and delegate to lib services.
+
+### User-scoped queries must filter by ownership
+
+Every prisma read/write on a user-scoped model inside `app/api/**/route.ts` must include a `userId`/ownership filter in its arguments, or carry an explicit exemption:
+
+- an inline `// user-scope-allow: <reason>` comment in the file, or
+- an entry in `tests/fixtures/user-scope-allowlist.json` (file + line + reason) for cases where ownership is enforced earlier in the handler (e.g. an initial scoped fetch, admin routes, webhook ingress authenticated by provider signature).
+
+The check is implemented by `scripts/check-user-scoped-queries.mjs` (TypeScript AST) and enforced by `tests/user-scoped-queries.test.ts`. It reports offending `file:line` pairs and fails on stale allowlist entries so the list cannot silently rot. When you fix a finding, delete its allowlist entry; when you add a genuinely unscoped query, add an allowlist entry **with a reviewed reason** — do not silence it.
 
 ---
 
@@ -330,6 +384,16 @@ Issues use structured forms under `.github/ISSUE_TEMPLATE/` (blank issues are di
 - `next` (`next`, `eslint-config-next`) and `prisma` (`prisma`, `@prisma/*`) updates are grouped together.
 - Major version bumps for `react` and `react-dom` are ignored so breaking framework migrations are handled manually.
 - All Dependabot PRs must pass CI before merging.
+
+### Dependency review policy
+
+Every PR is checked by the `dependency-review` CI job:
+
+- **Lockfile integrity** — `npm ci` fails when `package.json` and `package-lock.json` disagree; always commit the updated lockfile (`npm install` / `npm uninstall`), never hand-edit either file.
+- **License policy** — `scripts/check-licenses.mjs` fails on copyleft/restricted SPDX licenses (GPL/AGPL/LGPL/SSPL/CC-BY-NC/UNLICENSED families). Legitimate exceptions (e.g. dynamically-linked `sharp` libvips binaries, transitive `rpc-websockets`) live in `scripts/license-allowlist.json` with a written reason and wildcard support (`name-*`).
+- **Unused dependencies** — `scripts/check-unused-deps.mjs` reports declared packages never imported (npm-script binaries and root config plugins count as used). It is report-only in CI; before adding a dependency, verify it is actually imported, and remove packages that are not — unused deps are supply-chain surface.
+- **Vulnerability audit** — `npm audit --audit-level=high` runs informationally in CI; `npm run audit` (moderate) is the manual gate. Do not add new high-severity advisories without a documented mitigation.
+- Prefer versions published at least 7 days ago; avoid floating ranges (`latest`, `*`).
 
 ---
 

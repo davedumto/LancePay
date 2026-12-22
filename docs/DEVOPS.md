@@ -190,7 +190,11 @@ RESEND_API_KEY=re_xxx
 # MONITORING
 # ═══════════════════════════════════════════════════════════════
 SENTRY_DSN=https://xxx@sentry.io/xxx
+NEXT_PUBLIC_SENTRY_DSN=https://xxx@sentry.io/xxx
 SENTRY_AUTH_TOKEN=xxx
+SENTRY_ORG=your-org-slug
+SENTRY_PROJECT=your-project-slug
+# Optional: SENTRY_ENVIRONMENT, SENTRY_TRACES_SAMPLE_RATE (default 0.1)
 ```
 
 ---
@@ -222,6 +226,35 @@ SENTRY_AUTH_TOKEN=xxx
   ]
 }
 ```
+
+### Function Regions & Duration (`vercel.json`)
+
+`vercel.json` pins every function to a single region and sets explicit
+`maxDuration` budgets for the long-running route families:
+
+| Setting | Value | Rationale |
+| ------- | ----- | --------- |
+| `regions` | `["iad1"]` (US East) | Matches the Neon project's `us-east-1` region (`DATABASE_URL` host `*.us-east-1.aws.neon.tech`). Running functions next to the database removes ~70-80 ms of round-trip per query, which dominates list endpoints that fan out into many Prisma calls. |
+| `functions["app/api/cron/**"].maxDuration` | `60`s | Cron handlers (`cancel-overdue-invoices`, `process-webhook-retries`, `recompute-trust-scores`, `execute-account-deletions`) batch over rows and call external providers; measured worst case is a full retry sweep of `webhookDelivery` rows plus Horizon/off-ramp calls. |
+| `functions["app/api/webhooks/**"].maxDuration` | `30`s | Inbound provider webhooks (MoonPay, offramp, Privy) must verify signatures, settle invoices inside a Prisma transaction, and send email before acknowledging; 30s covers provider-side latency spikes. |
+| `functions["*pdf*"].maxDuration` | `60`s | `@react-pdf/renderer` document generation for invoices, client statements, and PDF regeneration is CPU-bound and scales with invoice line count. |
+
+**Duration limits per Vercel plan:** Hobby allows `maxDuration` up to **60s** on
+serverless functions (and crons are limited to once per day on Hobby — the
+`*/5 * * * *` retry cron requires Pro). Pro supports up to **300s** (5 min,
+extendable to 800s on Fluid compute); Enterprise up to **900s**. The values
+above fit Hobby/Pro; raise them only after measuring p95 durations in
+observability, since billed duration accrues per invocation.
+
+**Cron idempotency:** every cron route must be safe to re-run after a
+timeout. `process-webhook-retries` claims rows with a conditional
+`updateMany(status IN pending/failed -> processing)` so a concurrent or
+repeated sweep cannot double-deliver; `execute-account-deletions` claims
+`accountDeletionRequest` rows the same way (`pending -> in_progress`);
+`cancel-overdue-invoices` only transitions invoices still `pending` inside a
+transaction, and `recompute-trust-scores` is a pure recomputation that
+skips unchanged users. A killed invocation therefore leaves work in a
+claimable state for the next run.
 
 ### Neon Setup
 
@@ -356,16 +389,13 @@ export function AuthButton() {
 ```
 
 
-
-The app does **not** use a Redis client. Rate limiting and short-lived caching
-are handled by in-process stores:
-
 - `lib/rate-limit.ts` — sliding-window counters kept in a global `Map`
   (shared across warm serverless invocations on the same instance). Defines
   middleware policies (`/api/pay`, `/api/auth`) and per-route
   `RouteRateLimiter` instances for 2FA and KYC endpoints.
 - `lib/shared-cache.ts` — generic TTL cache (`SharedCache`) used for
   exchange-rate and other frequently read values.
+
 
 Because the store is per-instance, limits are approximate under horizontal
 scaling — sufficient for abuse prevention, not for strict quotas.
@@ -517,6 +547,12 @@ input unchanged.
    automatically on their next write.
 4. Remove the old key once all rows are re-encrypted.
 
+For rotating the Stellar delegated withdrawal signer
+(`WITHDRAWAL_DELEGATE_SECRET_KEY`), see
+[DELEGATED_SIGNER.md](DELEGATED_SIGNER.md) — it covers key ids, the
+primary/previous rotation overlap, pre-signing withdrawal limits, and the
+audit endpoint that records each rotation.
+
 ---
 
 ## 5. Deployment Pipeline
@@ -542,7 +578,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
           cache: 'npm'
       
       - name: Install dependencies
@@ -575,6 +611,42 @@ jobs:
           vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
           vercel-args: '--prod'
 ```
+
+### Node.js version
+
+The canonical Node.js version is **Node.js 22**, defined once in `.nvmrc`
+(`22`). Every other source must agree with it:
+
+- `package.json` → `engines.node` is `>=22 <23`, and `.npmrc` sets
+  `engine-strict=true`, so `npm ci`/`npm install` fails on any other major.
+- `.github/workflows/*.yml` → every `actions/setup-node` step uses
+  `node-version-file: .nvmrc`; literal `node-version:` pins are rejected.
+- `scripts/check-node-version.mjs` runs in CI and fails the build when
+  `.nvmrc`, `engines.node`, the workflows, or this document drift apart.
+
+Local dev: `nvm use` (or `nvm install`) reads `.nvmrc` automatically.
+
+**Vercel:** the Vercel project must be configured to build on Node.js 22.x
+(Project Settings → General → Node.js Version). Vercel does not read `.nvmrc`
+for the build image; set it explicitly to `22.x` so deployments match CI —
+native modules such as `bcrypt` and `fetch` semantics differ across majors.
+
+### Branch protection & required reviews
+
+The `main` branch must have branch protection enabled (Settings → Branches →
+Branch protection rules for `main`):
+
+- Require a pull request before merging, with **at least 1 approval**.
+- **Require review from Code Owners** — `.github/CODEOWNERS` assigns owners for
+  money paths (`app/api/withdrawals`, `app/api/payout-batches`,
+  `app/api/collective-wallets`, `lib/withdrawal-ledger.ts`, `lib/stellar.ts`,
+  `app/api/webhooks`), auth (`lib/auth.ts`, `middleware.ts`,
+  `app/api/admin`), contracts (`contracts/`), and `prisma/schema.prisma`.
+- Require status checks to pass (CI `lint`, `test`, `build`, `secret-scan`).
+
+Authors must complete the money-path review checklist in
+`.github/pull_request_template.md` (tests, Decimal money handling,
+idempotency, auth, audit logging) before requesting review.
 
 ### Database Migrations with Neon Branching
 
@@ -651,19 +723,44 @@ The pino logger in `lib/logger.ts` redacts sensitive values before they reach Ve
 
 ### Error Tracking (Sentry)
 
+Sentry is wired through the `@sentry/nextjs` SDK and is **disabled unless a DSN is configured** — the app runs fine without it.
+
+| File | Runtime | DSN env var |
+|------|---------|-------------|
+| `sentry.server.config.ts` | Node.js server | `SENTRY_DSN` |
+| `sentry.edge.config.ts` | Edge | `SENTRY_DSN` |
+| `instrumentation-client.ts` | Browser | `NEXT_PUBLIC_SENTRY_DSN` |
+| `instrumentation.ts` | registers the two server configs via `register()` | — |
+
+`next.config.ts` wraps the config with `withSentryConfig`; source-map upload only runs when `SENTRY_AUTH_TOKEN` is set, with `SENTRY_ORG`/`SENTRY_PROJECT` read from env.
+
+#### PII scrubbing (`beforeSend`)
+
+Every `Sentry.init` uses `beforeSend: scrubSentryEvent` from `lib/sentry-scrub.ts`, which:
+
+- Redacts `authorization`, `cookie`, signature (`x-yc-signature`, `moonpay-signature*`, `svix-signature`) and API-key headers.
+- Recursively redacts sensitive keys: tokens, secrets, passwords, `accountNumber`/`routingNumber`/`iban`/`cardNumber`, wallet material (`secretKey`, `privateKey`, `seed`, `mnemonic`).
+- Replaces email addresses in string values with `[email]`.
+- Tags each event with `requestId` (the `x-request-id` propagated by middleware) and `route` (transaction name or request path) for correlation with pino logs.
+
+Unit tests live in `tests/lib.sentry-scrub.test.ts`.
+
 ```typescript
-// sentry.client.config.ts
+// Minimal init shape (real files add environment/release/sample-rate)
 import * as Sentry from '@sentry/nextjs'
 
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
-  environment: process.env.NEXT_PUBLIC_APP_ENV,
-  tracesSampleRate: 0.1,
+  beforeSend: (event) => scrubSentryEvent(event),
 })
 ```
 
 ### Health Checks
 
+Two side-effect-free endpoints exist for uptime monitors:
+
+- `GET /api/health` — liveness; returns `{ "status": "ok" }` without touching dependencies.
+- `GET /api/health/ready` — readiness; probes Postgres (`SELECT 1`), Horizon (root request) and Resend configuration with ~2.5s timeouts. Returns `200` when all are `ok`, otherwise `503` with per-dependency `{ status, latencyMs }` — no secrets or hostnames. Point your uptime monitor at `/api/health/ready` and alert on non-200.
 ```typescript
 // app/api/health/route.ts
 export async function GET() {
@@ -691,9 +788,15 @@ export async function GET() {
 
 ### Recovery Procedures
 
+Full procedures — Neon PITR steps and data-loss window, Stellar key-loss
+handling (funding wallet, delegated signer, collective wallets), safe webhook
+replay, and the quarterly drill checklist — live in
+[DISASTER_RECOVERY.md](DISASTER_RECOVERY.md). Quick reference:
+
 ```bash
 # 1. Database restore (Neon)
-# Use Neon console → Branches → Restore to point in time
+# Console → Branches → New branch → restore from history (point in time),
+# verify, then promote. See DISASTER_RECOVERY.md §1.
 
 # 2. Rollback deployment (Vercel)
 vercel rollback [deployment-url]
