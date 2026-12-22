@@ -274,6 +274,45 @@ Use `formatCurrency` / `formatNaira` from `lib/utils.ts` — never hand-roll
 - Locale and currency are display-only concerns; never format a value and
   then parse it back for calculations.
 
+## UI Loading, Empty & Error States
+
+Use the shared state components in `components/ui/` instead of hand-rolling
+`animate-pulse` divs, inline `"Loading..."` strings, or ad-hoc empty/error
+blocks in pages:
+
+- `Skeleton` / `PageSkeleton` (`components/ui/skeleton.tsx`) — loading
+  placeholders. `PageSkeleton` exposes `role="status"`, `aria-busy="true"`,
+  and screen-reader text via `label`, supporting `"stack"` (default) and
+  `"grid"` layouts.
+- `EmptyState` (`components/ui/empty-state.tsx`) — zero-item states with a
+  required `title`, optional `description`, decorative `icon`, and optional
+  `action` CTA.
+- `ErrorState` (`components/ui/error-state.tsx`) — failure states rendered
+  with `role="alert"`, pairing an icon with visible text and an optional
+  `onRetry` callback button.
+
+```tsx
+import { PageSkeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/error-state";
+
+if (isLoading) return <PageSkeleton layout="grid" label="Loading invoices" />;
+if (error) return <ErrorState message={error} onRetry={loadInvoices} />;
+if (items.length === 0) {
+  return (
+    <EmptyState
+      title="No invoices yet"
+      description="Create your first invoice to start getting paid."
+      action={<Link href="/dashboard/invoices/new">New Invoice</Link>}
+    />
+  );
+}
+```
+
+Reference examples: `app/(dashboard)/dashboard/invoices/page.tsx`,
+`app/(dashboard)/dashboard/withdrawals/page.tsx`, and
+`app/(dashboard)/dashboard/settings/page.tsx`.
+
 ---
 
 ## Remember
