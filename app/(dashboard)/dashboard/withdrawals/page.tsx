@@ -3,61 +3,52 @@
 import { useState, useEffect } from "react";
 import { ArrowUpRight, Plus, Building2 } from "lucide-react";
 import { usePrivy } from "@privy-io/react-auth";
+import { useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api-fetch";
 import {
-  getKycTierLimits,
-  type TierLimitsResponse,
-} from "@/lib/kyc-tier-limits-client";
+  useBalanceQuery,
+  useBankAccountsQuery,
+  useExchangeRateQuery,
+  useTierLimitsQuery,
+  useWithdrawalsQuery,
+  type BankAccount,
+  type Withdrawal,
+} from "@/lib/dashboard-queries";
 
 export default function WithdrawalsPage() {
-  const [rate, setRate] = useState(1600);
-  const [bankAccounts, setBankAccounts] = useState<any[]>([]);
-  const [banks, setBanks] = useState<Record<string, string>>({});
-  const [withdrawals, setWithdrawals] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const exchangeRateQuery = useExchangeRateQuery();
+  const bankAccountsQuery = useBankAccountsQuery();
+  const withdrawalsQuery = useWithdrawalsQuery();
+  const balanceQuery = useBalanceQuery();
+  const tierLimitsQuery = useTierLimitsQuery();
+  const queryClient = useQueryClient();
+  const rate = exchangeRateQuery.data?.rate ?? 1600;
+  const bankAccounts = bankAccountsQuery.data?.bankAccounts ?? [];
+  const banks = bankAccountsQuery.data?.banks ?? {};
+  const withdrawals = withdrawalsQuery.data ?? [];
+  const balance = balanceQuery.data ?? null;
+  const tierLimits = tierLimitsQuery.data ?? null;
+  const isLoading =
+    exchangeRateQuery.isLoading ||
+    bankAccountsQuery.isLoading ||
+    withdrawalsQuery.isLoading ||
+    balanceQuery.isLoading ||
+    tierLimitsQuery.isLoading;
   const [showAddBank, setShowAddBank] = useState(false);
   const [newBank, setNewBank] = useState({ bankCode: "", accountNumber: "" });
   const [amount, setAmount] = useState("");
   const [selectedBank, setSelectedBank] = useState("");
-  const [balance, setBalance] = useState<any>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAddingBank, setIsAddingBank] = useState(false);
-  const [tierLimits, setTierLimits] = useState<TierLimitsResponse | null>(null);
 
   const { getAccessToken } = usePrivy();
 
   useEffect(() => {
-    async function load() {
-      const token = await getAccessToken();
-      if (!token) {
-        setIsLoading(false);
-        return;
-      }
-
-      const auth = { headers: { Authorization: `Bearer ${token}` } };
-      const [rateData, banksData, withdrawData, balanceData, tierLimitsData] =
-        await Promise.all([
-          apiFetch<any>("/api/exchange-rate").catch(() => null),
-          apiFetch<any>("/api/bank-accounts", auth).catch(() => null),
-          apiFetch<any>("/api/withdrawals", auth).catch(() => null),
-          apiFetch<any>("/api/user/balance", auth).catch(() => null),
-          getKycTierLimits(token).catch(() => null),
-        ]);
-
-      if (rateData) setRate(rateData.rate);
-      if (banksData) {
-        setBankAccounts(banksData.bankAccounts);
-        setBanks(banksData.banks || {});
-        if (banksData.bankAccounts[0])
-          setSelectedBank(banksData.bankAccounts[0].id);
-      }
-      if (withdrawData) setWithdrawals(withdrawData.withdrawals);
-      if (balanceData) setBalance(balanceData);
-      if (tierLimitsData) setTierLimits(tierLimitsData);
-      setIsLoading(false);
+    if (!selectedBank) {
+      const firstBankId = bankAccountsQuery.data?.bankAccounts[0]?.id;
+      if (firstBankId) setSelectedBank(firstBankId);
     }
-    load();
-  }, []);
+  }, [bankAccountsQuery.data, selectedBank]);
 
   const addBankAccount = async () => {
     if (isAddingBank) return;
@@ -65,7 +56,7 @@ export default function WithdrawalsPage() {
     if (!token) return;
     setIsAddingBank(true);
     try {
-      const res = await fetch("/api/bank-accounts", {
+      const bank = await apiFetch<BankAccount>("/api/bank-accounts", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -73,13 +64,12 @@ export default function WithdrawalsPage() {
         },
         body: JSON.stringify(newBank),
       });
-      if (res.ok) {
-        const bank = await res.json();
-        setBankAccounts([bank, ...bankAccounts]);
-        setShowAddBank(false);
-        setNewBank({ bankCode: "", accountNumber: "" });
-        setSelectedBank(bank.id);
-      }
+      await queryClient.invalidateQueries({
+        queryKey: ["dashboard", "bankAccounts"],
+      });
+      setShowAddBank(false);
+      setNewBank({ bankCode: "", accountNumber: "" });
+      setSelectedBank(bank.id);
     } finally {
       setIsAddingBank(false);
     }
@@ -97,7 +87,7 @@ export default function WithdrawalsPage() {
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     try {
-      const res = await fetch("/api/withdrawals", {
+      await apiFetch<Withdrawal>("/api/withdrawals", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -109,11 +99,13 @@ export default function WithdrawalsPage() {
           idempotencyKey,
         }),
       });
-      if (res.ok) {
-        const w = await res.json();
-        setWithdrawals([w, ...withdrawals]);
-        setAmount("");
-      }
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["dashboard", "withdrawals"],
+        }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard", "balance"] }),
+      ]);
+      setAmount("");
     } finally {
       setIsSubmitting(false);
     }
