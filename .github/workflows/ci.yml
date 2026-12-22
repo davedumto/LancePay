@@ -43,8 +43,10 @@ jobs:
       - name: Validate Prisma schema
         run: npx prisma validate
 
+
       - name: Type check
         run: npx tsc --noEmit
+
 
       - name: Run lint
         run: npm run lint
@@ -58,7 +60,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version-file: .nvmrc
+
           cache: "npm"
 
       - name: Install dependencies

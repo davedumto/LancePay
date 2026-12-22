@@ -16,14 +16,7 @@
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx --ignore-pattern '.next/**' --ignore-pattern 'scripts/**'",
     "test": "npx vitest run",
     "test:watch": "npx vitest",
-    "test:coverage": "npx vitest run --coverage",
-    "test:e2e": "playwright test",
-    "audit": "npm audit --audit-level=moderate",
-    "check:licenses": "node scripts/check-licenses.mjs",
-    "check:unused-deps": "node scripts/check-unused-deps.mjs",
-    "audit:routes": "node scripts/route-audit.mjs",
-    "analyze": "cross-env ANALYZE=true next build",
-    "build:budget": "node scripts/check-bundle-budget.mjs"
+
   },
   "dependencies": {
     "@ai-sdk/openai": "^3.0.34",
@@ -40,7 +33,6 @@
     "@stellar/stellar-sdk": "^13.3.0",
     "@vercel/blob": "^2.8.2",
     "ai": "^6.0.101",
-    "bcrypt": "^6.0.0",
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
@@ -71,9 +63,7 @@
     "@playwright/test": "^1.65.0",
     "@next/bundle-analyzer": "^16.2.12",
     "@tailwindcss/postcss": "^4.0.0-beta.9",
-    "@testing-library/jest-dom": "^6.9.1",
-    "@testing-library/react": "^16.3.3",
-    "@types/bcrypt": "^6.0.0",
+
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.2",
