@@ -5,6 +5,7 @@ import { logger } from '@/lib/logger'
 import { createInvoiceSchema } from '@/lib/validations'
 import { withInvoiceNumberRetry } from '@/lib/utils'
 import { z } from 'zod'
+import { dueDateForUser } from '@/lib/timezone'
 
 const bulkInvoiceJobSchema = z.object({
   recipients: z.array(createInvoiceSchema),
@@ -104,7 +105,7 @@ export async function POST(request: NextRequest) {
   )
 
   // Fire-and-forget processing of the job
-  processJobAsync(job.id, auth.user.id, recipients).catch((err) => {
+  processJobAsync(job.id, auth.user, recipients).catch((err) => {
     logger.error({ jobId: job.id, err }, 'processJobAsync failed')
   })
 
@@ -127,7 +128,7 @@ export async function POST(request: NextRequest) {
 
 async function processJobAsync(
   jobId: string,
-  userId: string,
+  user: { id: string; timezone?: string | null; homeCurrency?: string | null },
   recipients: z.infer<typeof createInvoiceSchema>[],
 ) {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://lancepay.app'
@@ -155,7 +156,7 @@ async function processJobAsync(
       const invoice = await withInvoiceNumberRetry((invoiceNumber) =>
         prisma.invoice.create({
           data: {
-            userId,
+            userId: user.id,
             invoiceNumber,
             clientEmail: clientEmail.toLowerCase(),
             clientName: clientName || null,
@@ -163,7 +164,7 @@ async function processJobAsync(
             amount,
             currency,
             paymentLink: `${paymentLinkBase}${invoiceNumber}`,
-            dueDate: dueDate ? new Date(dueDate) : null,
+            dueDate: dueDate ? dueDateForUser(dueDate, user) : null,
             clientId: clientUser?.id || null,
           },
         }),

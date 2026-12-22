@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
+import { dueDateForUser } from '@/lib/timezone'
 
 export async function PATCH(
   request: NextRequest,
@@ -56,14 +57,14 @@ export async function PATCH(
       return NextResponse.json({ error: 'dueDate must be a string or null' }, { status: 400 })
     }
 
-    const parsed = new Date(body.dueDate)
-    if (Number.isNaN(parsed.getTime())) {
+    if (Number.isNaN(new Date(body.dueDate).getTime())) {
       return NextResponse.json({ error: 'Invalid date format' }, { status: 400 })
     }
 
-    const today = new Date()
-    today.setUTCHours(0, 0, 0, 0)
-    if (parsed <= today) {
+    // End of the due day in the owner's time zone; a due date of today in
+    // that zone is still in the future until their day ends.
+    const parsed = dueDateForUser(body.dueDate, user)
+    if (parsed <= new Date()) {
       return NextResponse.json({ error: 'Due date must be a future date' }, { status: 400 })
     }
 

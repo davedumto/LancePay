@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { sendInvoiceCancelledEmail } from '@/lib/email'
 import { logAuditEvent } from '@/lib/audit'
 import { assertInvoiceTransition } from '@/lib/invoice-status'
+import { daysOverdueInTimeZone, resolveUserTimeZone } from '@/lib/timezone'
 
 export async function GET(request: Request) {
     // CRON_SECRET authorization check
@@ -13,15 +14,19 @@ export async function GET(request: Request) {
     }
 
     try {
-        const ninetyDaysAgo = new Date()
-        ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90)
+        const now = new Date()
+        // Coarse candidate cutoff only: the exact 90-day test below is per
+        // owner, in calendar days in their time zone. A zone ahead of the
+        // server can reach its 91st overdue day while the due instant is
+        // still under 90 server days old, so fetch a little wider.
+        const candidateCutoff = new Date(now.getTime() - 89 * 24 * 60 * 60 * 1000)
 
         // Fetch eligible invoices with exclusion logic in the where clause
         const eligibleInvoices = await prisma.invoice.findMany({
             where: {
                 status: 'pending',
                 dueDate: {
-                    lt: ninetyDaysAgo,
+                    lt: candidateCutoff,
                 },
                 doNotAutoCancel: false,
                 dispute: {
@@ -38,6 +43,15 @@ export async function GET(request: Request) {
         let cancelledCount = 0
 
         for (const invoice of eligibleInvoices) {
+            // Overdue days are calendar days in the invoice owner's zone,
+            // not 24-hour periods in server time.
+            const ownerTimeZone = resolveUserTimeZone(invoice.user ?? {})
+            const daysOverdue = invoice.dueDate
+                ? daysOverdueInTimeZone(new Date(invoice.dueDate), now, ownerTimeZone)
+                : 0
+            if (daysOverdue <= 90) {
+                continue
+            }
             try {
                 // Execute status update and audit log in a single atomic transaction
                 await prisma.$transaction(async (tx) => {
@@ -64,9 +78,6 @@ export async function GET(request: Request) {
 
                 // Fire-and-forget cancellation email after successful transaction commit
                 try {
-                    const daysOverdue = Math.floor(
-                        (new Date().getTime() - new Date(invoice.dueDate!).getTime()) / (1000 * 60 * 60 * 24)
-                    )
 
                     if (invoice.user?.name && invoice.user?.email) {
                         const emailSent = await sendInvoiceCancelledEmail({
