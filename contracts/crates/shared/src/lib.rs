@@ -14,6 +14,7 @@ pub enum Status {
     Pending = 0,
     Funded = 1,
     Completed = 2,
+    Refunded = 3,
 }
 
 #[cfg(test)]
@@ -31,5 +32,6 @@ mod test {
         assert_eq!(Status::Pending as u32, 0);
         assert_eq!(Status::Funded as u32, 1);
         assert_eq!(Status::Completed as u32, 2);
+        assert_eq!(Status::Refunded as u32, 3);
     }
 }
