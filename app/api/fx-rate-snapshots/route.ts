@@ -4,19 +4,7 @@ import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
 import { isAdmin } from '@/lib/authorization'
 
-const SUPPORTED_CURRENCIES = new Set([
-  'USD',
-  'EUR',
-  'GBP',
-  'CAD',
-  'AUD',
-  'JPY',
-  'USDC',
-  'XLM',
-  'NGN',
-  'KES',
-  'GHS',
-])
+import { isRegisteredCurrency } from '@/lib/invoice-currency'
 
 export async function GET(request: NextRequest) {
   try {
@@ -119,7 +107,7 @@ export async function POST(request: NextRequest) {
     const from = fromCurrency.trim().toUpperCase()
     const to = toCurrency.trim().toUpperCase()
 
-    if (!SUPPORTED_CURRENCIES.has(from) || !SUPPORTED_CURRENCIES.has(to)) {
+    if (!isRegisteredCurrency(from) || !isRegisteredCurrency(to)) {
       return NextResponse.json(
         { error: 'Unsupported currency. Must be one of the supported currencies' },
         { status: 400 },

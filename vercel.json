@@ -41,6 +41,10 @@
         {
             "path": "/api/cron/prune-sandbox-sessions",
             "schedule": "30 2 * * *"
+        },
+        {
+            "path": "/api/cron/compact-fx-rate-snapshots",
+            "schedule": "0 5 * * *"
         }
     ]
 }

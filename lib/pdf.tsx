@@ -1,10 +1,16 @@
 import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer'
+import { FONT_FAMILY_LATIN, fontFamilyFor, registerPdfFonts } from '@/lib/pdf-fonts'
+
+registerPdfFonts()
 
 const styles = StyleSheet.create({
   page: {
     padding: 40,
     fontSize: 12,
-    fontFamily: 'Helvetica',
+    // Default family: labels and English copy stay on the Latin Noto
+    // family. Name fields override this per-field via fontFamilyFor() —
+    // see the font fallback for non-Latin names (#2262).
+    fontFamily: FONT_FAMILY_LATIN,
     backgroundColor: '#ffffff',
   },
   header: {
@@ -257,12 +263,16 @@ export function InvoicePDF({ invoice, branding }: { invoice: InvoiceData, brandi
         <View style={{ flexDirection: 'row', marginBottom: 24 }}>
           <View style={{ flex: 1 }}>
             <Text style={styles.sectionTitle}>From</Text>
-            <Text style={styles.value}>{invoice.freelancerName}</Text>
+            <Text style={[styles.value, { fontFamily: fontFamilyFor(invoice.freelancerName) }]}>
+              {invoice.freelancerName}
+            </Text>
             <Text style={styles.label}>{invoice.freelancerEmail}</Text>
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.sectionTitle}>Bill To</Text>
-            <Text style={styles.value}>{invoice.clientName || 'Client'}</Text>
+            <Text style={[styles.value, { fontFamily: fontFamilyFor(invoice.clientName || 'Client') }]}>
+              {invoice.clientName || 'Client'}
+            </Text>
             <Text style={styles.label}>{invoice.clientEmail}</Text>
           </View>
         </View>
@@ -286,7 +296,9 @@ export function InvoicePDF({ invoice, branding }: { invoice: InvoiceData, brandi
         {/* Description */}
         <View style={styles.descriptionBox}>
           <Text style={styles.descriptionTitle}>Description</Text>
-          <Text style={styles.description}>{invoice.description}</Text>
+          <Text style={[styles.description, { fontFamily: fontFamilyFor(invoice.description) }]}>
+            {invoice.description}
+          </Text>
         </View>
 
         {/* Line Items & Tax Lines */}

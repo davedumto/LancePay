@@ -2424,39 +2424,6 @@ model SdkBundle {
 }
 
 
-model UserWithdrawalBalance {
-  userId        String   @id
-  availableUsdc Decimal  @db.Decimal(18, 7)
-  updatedAt     DateTime @updatedAt
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
-
-model WithdrawalLedgerAudit {
-  id              String   @id @default(uuid())
-  userId          String
-  ledgerAvailable Decimal  @db.Decimal(18, 7)
-  onChainUsdc     Decimal  @db.Decimal(18, 7)
-  drift           Decimal  @db.Decimal(18, 7)
-  createdAt       DateTime @default(now())
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@index([createdAt])
-}
-
-model PushSubscription {
-  id        String   @id @default(uuid())
-  userId    String
-  endpoint  String   @unique @db.VarChar(1024)
-  p256dh    String   @db.VarChar(255)
-  auth      String   @db.VarChar(255)
-  userAgent String?  @db.VarChar(500)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
