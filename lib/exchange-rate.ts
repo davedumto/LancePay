@@ -1,7 +1,29 @@
 import { logError } from "@/lib/logger";
-const API_KEY = process.env.EXCHANGE_RATE_API_KEY;
 
-const FALLBACK_RATE = 1600;
+/**
+ * USD to NGN exchange rate provider with in-process caching.
+ *
+ * Caching & Concurrency Architecture:
+ * - Module-Level TTL Cache: successfully fetched rates are cached in memory
+ *   for EXCHANGE_RATE_CACHE_TTL_MS. The same constant drives the Next.js
+ *   fetch `revalidate` window (converted to seconds), so the two can never
+ *   drift apart. Documented in docs/FEE_QUOTE_API.md.
+ * - In-Flight Request Deduplication: when the cache is cold or expired under
+ *   concurrent load, a single in-flight promise is shared among all
+ *   simultaneous callers, to avoid a thundering-herd stampede on
+ *   exchangerate-api.com and exceeding its rate limit/quota.
+ * - Stale-While-Revalidate Resiliency: if the provider errors while
+ *   refreshing an expired cache, the last known good rate is served as
+ *   stale data (source: 'stale-cache') rather than immediately dropping to
+ *   the hardcoded fallback.
+ * - Fallback Default: returns FALLBACK_RATE only when no live or cached
+ *   rate is available at all (no API key configured, or the provider fails
+ *   on a cold cache).
+ */
+
+const API_KEY_ENV = "EXCHANGE_RATE_API_KEY";
+
+export const FALLBACK_RATE = 1600;
 
 /**
  * Single source of truth for how long an exchange rate is considered fresh.
@@ -12,36 +34,29 @@ const FALLBACK_RATE = 1600;
 export const EXCHANGE_RATE_CACHE_TTL_MS = 60 * 1000; // 60 seconds
 
 const FETCH_REVALIDATE_SECONDS = Math.floor(EXCHANGE_RATE_CACHE_TTL_MS / 1000);
-/**
- * USD to NGN Exchange Rate Provider & Caching Service
- *
- * Caching & Concurrency Architecture:
- * - Module-Level TTL Cache: Successfully fetched rates are cached in memory for 15 minutes (900s).
- * - In-Flight Request Deduplication: When the cache is cold or expired under concurrent load,
- *   a single in-flight Promise is shared among all simultaneous callers to prevent thundering-herd
- *   stampedes and avoid exceeding exchangerate-api.com rate limits and quota.
- * - Stale-While-Revalidate Resiliency: If a network or upstream provider error occurs while refreshing
- *   an expired cache, the last known good rate is preserved and served as stale data (stale: true,
- *   fromCache: true) rather than immediately falling back to the hardcoded default.
- * - Fallback Default: Returns FALLBACK_RATE (1600 NGN) only if no live or cached rate exists.
- */
 
-const API_KEY = process.env.EXCHANGE_RATE_API_KEY;
+/** Where a returned rate came from, so callers/clients can judge trust and freshness. */
+export type ExchangeRateSource = "live" | "cache" | "stale-cache" | "fallback";
 
-export const FALLBACK_RATE = 1600;
-export const CACHE_DURATION = 15 * 60 * 1000; // 15 minutes in milliseconds
-
-export type ExchangeRateResult = {
+export interface UsdToNgnRateResult {
   rate: number;
   lastUpdated: string;
   fromCache: boolean;
   fallback?: boolean;
   stale?: boolean;
-};
+  /** Where this quote's rate value came from. */
+  source: ExchangeRateSource;
+  /**
+   * Age of the returned rate in milliseconds — how stale the quote is.
+   * 0 for a freshly fetched rate; callers should surface this so clients
+   * can see rate freshness.
+   */
+  cacheAgeMs: number;
+}
 
 let cachedRate: number | null = null;
 let lastFetched: number | null = null;
-let inFlightPromise: Promise<ExchangeRateResult> | null = null;
+let inFlightPromise: Promise<UsdToNgnRateResult> | null = null;
 
 /**
  * Resets the in-memory cache and in-flight promise. Exported primarily for unit testing.
@@ -60,39 +75,16 @@ export function setCachedExchangeRate(rate: number, timestamp: number): void {
   lastFetched = timestamp;
 }
 
-async function fetchExchangeRateFromProvider(): Promise<number> {
-  const apiKey = process.env.EXCHANGE_RATE_API_KEY || API_KEY;
-  if (!apiKey) {
-    throw new Error("Missing EXCHANGE_RATE_API_KEY");
-  }
-
-  const res = await fetch(
-    `https://v6.exchangerate-api.com/v6/${apiKey}/latest/USD`,
-    { next: { revalidate: 900 } }
-  );
-
-export interface UsdToNgnRateResult {
-  rate: number;
-  lastUpdated: string;
-  fromCache: boolean;
-  fallback?: boolean;
-  /**
-   * Age of the returned rate in milliseconds — how stale the quote is.
-   * 0 for a freshly fetched rate; callers should surface this so clients
-   * can see rate freshness.
-   */
-  cacheAgeMs: number;
-}
-
 function rateAgeMs(fetchedAt: number): number {
   return Math.max(0, Date.now() - fetchedAt);
 }
 
-export async function getUsdToNgnRate(): Promise<UsdToNgnRateResult> {
-  const now = Date.now();
+async function fetchExchangeRateFromProvider(apiKey: string): Promise<number> {
+  const res = await fetch(
+    `https://v6.exchangerate-api.com/v6/${apiKey}/latest/USD`,
+    { next: { revalidate: FETCH_REVALIDATE_SECONDS } },
+  );
 
-  // Return cached rate if still valid
-  if (cachedRate && lastFetched && now - lastFetched < EXCHANGE_RATE_CACHE_TTL_MS) {
   if (!res.ok) {
     throw new Error(`Failed to fetch exchange rate: HTTP ${res.status}`);
   }
@@ -100,32 +92,33 @@ export async function getUsdToNgnRate(): Promise<UsdToNgnRateResult> {
   const data = await res.json();
   const rate = data?.conversion_rates?.NGN;
 
-  if (typeof rate !== "number" || isNaN(rate) || rate <= 0) {
+  if (typeof rate !== "number" || Number.isNaN(rate) || rate <= 0) {
     throw new Error("Valid NGN conversion rate not found in response");
   }
 
   return rate;
 }
 
-export async function getUsdToNgnRate(): Promise<ExchangeRateResult> {
+export async function getUsdToNgnRate(): Promise<UsdToNgnRateResult> {
   const now = Date.now();
 
-  // Return fresh cached rate if still within TTL
-  if (cachedRate !== null && lastFetched !== null && now - lastFetched < CACHE_DURATION) {
+  // Return fresh cached rate if still within TTL.
+  if (cachedRate !== null && lastFetched !== null && now - lastFetched < EXCHANGE_RATE_CACHE_TTL_MS) {
     return {
       rate: cachedRate,
       lastUpdated: new Date(lastFetched).toISOString(),
       fromCache: true,
+      source: "cache",
       cacheAgeMs: rateAgeMs(lastFetched),
     };
   }
 
-  // Deduplicate concurrent in-flight requests
+  // Deduplicate concurrent in-flight requests.
   if (inFlightPromise) {
     return inFlightPromise;
   }
 
-  const apiKey = process.env.EXCHANGE_RATE_API_KEY || API_KEY;
+  const apiKey = process.env[API_KEY_ENV];
   if (!apiKey) {
     if (cachedRate !== null && lastFetched !== null) {
       return {
@@ -133,6 +126,8 @@ export async function getUsdToNgnRate(): Promise<ExchangeRateResult> {
         lastUpdated: new Date(lastFetched).toISOString(),
         fromCache: true,
         stale: true,
+        source: "stale-cache",
+        cacheAgeMs: rateAgeMs(lastFetched),
       };
     }
     return {
@@ -140,22 +135,14 @@ export async function getUsdToNgnRate(): Promise<ExchangeRateResult> {
       lastUpdated: new Date().toISOString(),
       fromCache: false,
       fallback: true,
+      source: "fallback",
       cacheAgeMs: 0,
     };
   }
 
-  try {
-    const res = await fetch(
-      `https://v6.exchangerate-api.com/v6/${API_KEY}/latest/USD`,
-      { next: { revalidate: FETCH_REVALIDATE_SECONDS } }
-    );
-
-    if (!res.ok) {
-      throw new Error("Failed to fetch exchange rate");
-    }
   inFlightPromise = (async () => {
     try {
-      const rate = await fetchExchangeRateFromProvider();
+      const rate = await fetchExchangeRateFromProvider(apiKey);
       const fetchTime = Date.now();
 
       cachedRate = rate;
@@ -165,26 +152,32 @@ export async function getUsdToNgnRate(): Promise<ExchangeRateResult> {
         rate,
         lastUpdated: new Date(fetchTime).toISOString(),
         fromCache: false,
+        source: "live" as const,
+        cacheAgeMs: 0,
       };
     } catch (error) {
       logError(error, { context: "Exchange rate fetch failed:" });
 
-      // Stale-while-revalidate: return previous good rate if available
+      // Stale-while-revalidate: return the previous good rate if available.
       if (cachedRate !== null && lastFetched !== null) {
         return {
           rate: cachedRate,
           lastUpdated: new Date(lastFetched).toISOString(),
           fromCache: true,
           stale: true,
+          source: "stale-cache" as const,
+          cacheAgeMs: rateAgeMs(lastFetched),
         };
       }
 
-      // Hard fallback if no previous rate exists
+      // Hard fallback if no previous rate exists.
       return {
         rate: FALLBACK_RATE,
         lastUpdated: new Date().toISOString(),
         fromCache: false,
         fallback: true,
+        source: "fallback" as const,
+        cacheAgeMs: 0,
       };
     } finally {
       inFlightPromise = null;
