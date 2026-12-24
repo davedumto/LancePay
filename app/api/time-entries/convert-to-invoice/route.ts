@@ -4,6 +4,7 @@ import { verifyAuthToken } from '@/lib/auth'
 import { withInvoiceNumberRetry } from '@/lib/utils'
 import { convertTimeEntriesSchema } from '@/lib/validations'
 import { AppError, withApiErrors } from '@/lib/app-error'
+import { dueDateForUser } from '@/lib/timezone'
 
 /**
  * POST /api/time-entries/convert-to-invoice
@@ -127,7 +128,7 @@ export const POST = withApiErrors(async (request: NextRequest) => {
           amount: totalAmount,
           currency,
           paymentLink: `${baseUrl}/pay/${invoiceNumber}`,
-          dueDate: dueDate ? new Date(dueDate) : null,
+          dueDate: dueDate ? dueDateForUser(dueDate, user) : null,
           lineItems: {
             create: lineItems.map((item) => ({
               description: item.description,

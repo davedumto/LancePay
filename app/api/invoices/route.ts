@@ -6,6 +6,7 @@ import { withInvoiceNumberRetry } from '@/lib/utils'
 import { sendInvoiceToClient } from '@/lib/email'
 import { createInvoiceSchema } from '@/lib/validations'
 import { AppError, withApiErrors } from '@/lib/app-error'
+import { dueDateForUser } from '@/lib/timezone'
 
 export const GET = withApiErrors(async (request: NextRequest) => {
   const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
@@ -93,7 +94,8 @@ export const POST = withApiErrors(async (request: NextRequest) => {
         amount,
         currency,
         paymentLink: `${baseUrl}/pay/${invoiceNumber}`,
-        dueDate: dueDate ? new Date(dueDate) : null,
+        // End of the due day in the owner's time zone, not server midnight.
+        dueDate: dueDate ? dueDateForUser(dueDate, user) : null,
         clientId: clientUser?.id || null,
       },
     }),
