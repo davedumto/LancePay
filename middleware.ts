@@ -112,6 +112,22 @@ function applyRateLimitHeaders(
   response.headers.set('X-RateLimit-Policy', params.policyId);
 }
 
+function isProtectedDashboardRoute(pathname: string): boolean {
+  return pathname === '/dashboard' || pathname.startsWith('/dashboard/');
+}
+
+function isPrivyConfigured(): boolean {
+  const appId = process.env.NEXT_PUBLIC_PRIVY_APP_ID || '';
+  return Boolean(appId && appId !== 'YOUR_PRIVY_APP_ID_HERE' && appId.startsWith('clp'));
+}
+
+function hasPrivyAuthCookie(request: NextRequest): boolean {
+  return Boolean(
+    request.cookies.get('privy-token')?.value ||
+    request.cookies.get('privy-session')?.value
+  );
+}
+
 export function middleware(request: NextRequest) {
   const isApiRoute = request.nextUrl.pathname.startsWith('/api');
   const rateLimit = checkRequestRateLimit(request);
@@ -159,6 +175,18 @@ export function middleware(request: NextRequest) {
 
   const nonce = crypto.randomUUID();
   requestHeaders.set('x-nonce', nonce);
+
+  if (
+    isProtectedDashboardRoute(request.nextUrl.pathname) &&
+    isPrivyConfigured() &&
+    !hasPrivyAuthCookie(request)
+  ) {
+    const loginUrl = new URL('/login', request.url);
+    const redirectResponse = NextResponse.redirect(loginUrl);
+    applyPageSecurityHeaders(redirectResponse, nonce);
+    redirectResponse.headers.set('x-request-id', requestId);
+    return redirectResponse;
+  }
 
   const response = NextResponse.next({
     request: { headers: requestHeaders },

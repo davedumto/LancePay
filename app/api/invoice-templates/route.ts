@@ -3,8 +3,13 @@ import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
 
-const SUPPORTED_CURRENCIES = ['USD', 'NGN', 'EUR', 'GBP', 'USDC'] as const
-type Currency = (typeof SUPPORTED_CURRENCIES)[number]
+import {
+  SUPPORTED_CURRENCIES,
+  isRegisteredCurrency,
+  type CurrencyCode,
+} from '@/lib/invoice-currency'
+
+type Currency = CurrencyCode
 
 const SELECT_FIELDS = {
   id: true,
@@ -27,7 +32,7 @@ async function getAuthenticatedUser(request: NextRequest) {
 }
 
 function isValidCurrency(value: unknown): value is Currency {
-  return typeof value === 'string' && SUPPORTED_CURRENCIES.includes(value as Currency)
+  return typeof value === 'string' && value === value.toUpperCase() && isRegisteredCurrency(value)
 }
 
 function isFiniteNumber(value: unknown): value is number {
