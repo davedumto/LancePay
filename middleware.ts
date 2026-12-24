@@ -13,6 +13,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRequestRateLimit, rateLimitExceededBody, rateLimitHeaders } from '@/lib/rate-limit';
 import { resolveRequestId } from '@/lib/request-id';
+import {
+  API_VERSION_HEADER,
+  RESOLVED_API_VERSION_HEADER,
+  deprecationHeadersFor,
+  resolveApiVersion,
+} from '@/lib/api-versions';
 
 const PRIVY_AUTH_ORIGINS = [
   'https://auth.privy.io',
@@ -162,10 +168,29 @@ export function middleware(request: NextRequest) {
   }
 
   if (isApiRoute) {
+    const versionResolution = resolveApiVersion(request.headers.get(API_VERSION_HEADER));
+
+    if (!versionResolution.ok) {
+      const invalidVersion = NextResponse.json(
+        { error: versionResolution.error },
+        { status: 400 }
+      );
+      invalidVersion.headers.set('x-request-id', requestId);
+      applyApiSecurityHeaders(invalidVersion);
+      return invalidVersion;
+    }
+
+    const { version, info } = versionResolution.result;
+    requestHeaders.set(RESOLVED_API_VERSION_HEADER, version);
+
     const response = NextResponse.next({
       request: { headers: requestHeaders },
     });
     response.headers.set('x-request-id', requestId);
+    response.headers.set(RESOLVED_API_VERSION_HEADER, version);
+    for (const [key, value] of Object.entries(deprecationHeadersFor(info))) {
+      response.headers.set(key, value);
+    }
     if (rateLimit) {
       applyRateLimitHeaders(response, rateLimit);
     }

@@ -8,6 +8,29 @@ import { StrKey } from '@stellar/stellar-sdk'
 
 export const DEFAULT_SANDBOX_SEED = 'lancepay-sandbox-v1'
 
+export class SandboxProductionGuardError extends Error {
+  constructor() {
+    super('Refusing to generate sandbox seed data against a production environment')
+    this.name = 'SandboxProductionGuardError'
+  }
+}
+
+/**
+ * Sandbox fixtures are for the developer-portal testing flow only. Refuse to
+ * generate them when the running environment looks like production, so a
+ * misconfigured job or route can't seed synthetic data against a live
+ * deployment. `SANDBOX_ALLOW_PRODUCTION_SEED=true` is a deliberate, explicit
+ * escape hatch for rehearsing the sandbox flow against a prod-like staging
+ * environment — never set it on the real production deployment.
+ */
+export function assertSandboxSeedingAllowed(env: NodeJS.ProcessEnv = process.env): void {
+  const looksLikeProduction = env.NODE_ENV === 'production'
+  const explicitlyAllowed = env.SANDBOX_ALLOW_PRODUCTION_SEED === 'true'
+  if (looksLikeProduction && !explicitlyAllowed) {
+    throw new SandboxProductionGuardError()
+  }
+}
+
 const SANDBOX_USER_COUNT = 3
 const SANDBOX_INVOICES_PER_USER = 2
 // Fixed epoch keeps dates reproducible instead of drifting with Date.now().
@@ -74,6 +97,7 @@ function createSeededBytes(seed: string) {
 }
 
 export function generateSandboxDataset(sessionId: string, seed: string = DEFAULT_SANDBOX_SEED): SandboxDataset {
+  assertSandboxSeedingAllowed()
   const nextBytes = createSeededBytes(seed)
   const nextInt = (max: number) => nextBytes(4).readUInt32BE(0) % max
   const prefix = `sbx_${sessionId}`
