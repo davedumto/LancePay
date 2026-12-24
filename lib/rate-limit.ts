@@ -23,6 +23,19 @@ type MiddlewarePolicy = {
   limiter: RouteRateLimiter
 }
 
+/**
+ * Fail-open vs. fail-closed: this limiter's store is an in-process `Map`,
+ * never a network dependency (no Redis/DB round trip), so there is no
+ * "store unavailable" failure mode to design around — it cannot time out or
+ * refuse a connection. The only two outcomes are: the window exists and is
+ * under its limit (allowed), or it is at/over its limit (denied, i.e.
+ * fail-closed once a client hits its cap). On any uncaught exception
+ * elsewhere in the request pipeline, `checkRequestRateLimit`'s caller
+ * (`middleware.ts`) still lets the request proceed — middleware failures are
+ * fail-open by construction, since a crash in rate limiting must never block
+ * the money-moving routes it's meant to protect, not because this module
+ * itself has a degraded mode.
+ */
 const globalStore = globalThis as typeof globalThis & {
   __lancepayRateLimitStore?: Map<string, RateLimitEntry>
 }

@@ -3,7 +3,7 @@ import { Decimal } from '@prisma/client/runtime/library'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { assertInvoiceTransition } from '@/lib/invoice-status'
-import { extractRequestMetadata, logAuditEvent } from '@/lib/audit'
+import { extractRequestMetadata, logAuditEvent, resolveAuditRequestId } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 import { parsePositiveMoney } from '@/lib/money'
 
@@ -292,6 +292,7 @@ export async function POST(
             creditNumber: creditNote.creditNumber,
             amount: allocation.amount.toString(),
           },
+          resolveAuditRequestId(request.headers),
           tx,
         )
 

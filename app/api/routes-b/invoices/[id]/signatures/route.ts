@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
-import { extractRequestMetadata, logAuditEvent } from '@/lib/audit'
+import { extractRequestMetadata, logAuditEvent, resolveAuditRequestId } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 
 // GET  /api/routes-b/invoices/[id]/signatures — list invoice signature audit events
@@ -153,10 +153,16 @@ export async function POST(
       note = trimmed || null
     }
 
-    const auditEvent = await logAuditEvent(invoiceId, SIGNATURE_REQUESTED, user.id, {
-      ...extractRequestMetadata(request.headers),
-      ...(note ? { note } : {}),
-    })
+    const auditEvent = await logAuditEvent(
+      invoiceId,
+      SIGNATURE_REQUESTED,
+      user.id,
+      {
+        ...extractRequestMetadata(request.headers),
+        ...(note ? { note } : {}),
+      },
+      resolveAuditRequestId(request.headers),
+    )
 
     return NextResponse.json(
       {

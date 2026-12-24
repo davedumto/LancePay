@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
-import { logAuditEvent, extractRequestMetadata } from '@/lib/audit'
+import { logAuditEvent, extractRequestMetadata, resolveAuditRequestId } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 import { assertInvoiceTransition } from '@/lib/invoice-status'
 
@@ -44,7 +44,14 @@ export async function PATCH(
           completedAt: now,
         },
       })
-      await logAuditEvent(id, 'invoice.paid', user.id, extractRequestMetadata(request.headers), tx)
+      await logAuditEvent(
+        id,
+        'invoice.paid',
+        user.id,
+        extractRequestMetadata(request.headers),
+        resolveAuditRequestId(request.headers),
+        tx,
+      )
       return transaction
     })
     if (!result) return NextResponse.json({ error: 'Invoice could not be marked as paid' }, { status: 409 })

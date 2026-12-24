@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
-import { extractRequestMetadata, logAuditEvent } from '@/lib/audit'
+import { extractRequestMetadata, logAuditEvent, resolveAuditRequestId } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 import {
   calendarDaysApart,
@@ -203,6 +203,7 @@ export async function POST(
             lineDate,
             daysApart,
           },
+          resolveAuditRequestId(request.headers),
           tx,
         )
       })

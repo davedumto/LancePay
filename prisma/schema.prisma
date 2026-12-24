@@ -865,6 +865,10 @@ model AuditEvent {
   invoiceId String
   eventType String   @db.VarChar(50)
   actorId   String?
+  // Correlates with request/server logs. Nullable because rows written
+  // before this column existed have none; every row written by
+  // logAuditEvent() from here on always has one (see lib/audit.ts).
+  requestId String?  @db.VarChar(128)
   metadata  Json?
   signature String
   createdAt DateTime @default(now())
@@ -874,9 +878,11 @@ model AuditEvent {
 
   // Per-invoice audit reads order by createdAt; the composite index supplies
   // that order directly. The actor index backs the admin activity timeline.
+  // The eventType+createdAt composite backs "all X events in this window"
+  // queries (e.g. an admin dashboard filtering by action over a date range).
   @@index([invoiceId, createdAt])
   @@index([actorId])
-  @@index([eventType])
+  @@index([eventType, createdAt])
   @@index([createdAt])
 }
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
-import { logAuditEvent, extractRequestMetadata } from '@/lib/audit'
+import { logAuditEvent, extractRequestMetadata, resolveAuditRequestId } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 
 export async function GET(
@@ -23,6 +23,7 @@ export async function GET(
     'invoice.viewed',
     null,
     extractRequestMetadata(request.headers),
+    resolveAuditRequestId(request.headers),
   ).catch((error) => {
     logger.error({ err: error }, 'Failed to log invoice.viewed audit event')
   })

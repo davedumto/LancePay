@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Decimal } from '@prisma/client/runtime/library'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
-import { extractRequestMetadata, logAuditEvent } from '@/lib/audit'
+import { extractRequestMetadata, logAuditEvent, resolveAuditRequestId } from '@/lib/audit'
 import { logger } from '@/lib/logger'
 
 // POST /api/invoices/[id]/allocations/rebalance — recompute each
@@ -159,6 +159,7 @@ export async function POST(
           lineItemCount: lineItems.length,
           allocations: allocations.map((a) => ({ collaboratorId: a.id, amount: a.allocatedAmount.toFixed(2) })),
         },
+        resolveAuditRequestId(request.headers),
         tx,
       )
 

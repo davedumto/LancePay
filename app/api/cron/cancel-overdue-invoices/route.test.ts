@@ -22,6 +22,7 @@ vi.mock('@/lib/email', () => ({
 
 vi.mock('@/lib/audit', () => ({
   logAuditEvent: (...args: any[]) => logAuditEvent(...args),
+  resolveAuditRequestId: () => 'req_test-cron',
 }))
 
 function makeRequest(secret: string | null = 'cron_secret') {
@@ -139,6 +140,8 @@ describe('GET /api/cron/cancel-overdue-invoices (#1889, #1890)', () => {
       'invoice.auto_cancelled',
       null,
       expect.objectContaining({ reason: expect.any(String) }),
+      'req_test-cron',
+      expect.anything(),
     )
     expect(sendInvoiceCancelledEmail).toHaveBeenCalledTimes(1)
     expect(body.cancelledCount).toBe(1)
