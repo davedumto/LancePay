@@ -16,7 +16,14 @@
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx --ignore-pattern '.next/**' --ignore-pattern 'scripts/**'",
     "test": "npx vitest run",
     "test:watch": "npx vitest",
-
+    "test:coverage": "npx vitest run --coverage",
+    "test:e2e": "playwright test",
+    "audit": "npm audit --audit-level=moderate",
+    "check:licenses": "node scripts/check-licenses.mjs",
+    "check:unused-deps": "node scripts/check-unused-deps.mjs",
+    "audit:routes": "node scripts/route-audit.mjs",
+    "analyze": "cross-env ANALYZE=true next build",
+    "build:budget": "node scripts/check-bundle-budget.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai": "^3.0.34",

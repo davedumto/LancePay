@@ -22,6 +22,56 @@ export const ADMIN_EMAILS = adminEmails();
  */
 export const ADMIN_ROLES = new Set(["admin", "superadmin", "super_admin"]);
 
+/**
+ * True when `resource.userId` belongs to `userId`. The single source of
+ * truth for "does this user own this row" so routes stop repeating
+ * `resource.userId !== user.id` inline (easy to get backwards, and
+ * impossible to grep for consistently).
+ *
+ * @param resource - Any record with a `userId` column, or null/undefined
+ *   (treated as not owned, e.g. a 404 lookup).
+ * @param userId - The acting user's id.
+ */
+export function isResourceOwner(
+  resource: { userId: string } | null | undefined,
+  userId: string,
+): boolean {
+  return !!resource && resource.userId === userId;
+}
+
+/**
+ * True when `userId` is an accepted collaborator on `invoiceId` (the
+ * "team member" relationship used for shared invoice access, e.g.
+ * sub-contractors added via InvoiceCollaborator).
+ *
+ * @param invoiceId - Invoice to check collaboration on.
+ * @param userId - The acting user's id.
+ */
+export async function isInvoiceTeamMember(invoiceId: string, userId: string): Promise<boolean> {
+  const collaboration = await prisma.invoiceCollaborator.findFirst({
+    where: { invoiceId, subContractorId: userId },
+    select: { id: true },
+  });
+  return !!collaboration;
+}
+
+/**
+ * True when the acting user owns `resource` or is an admin. The common case
+ * for single-owner money/data resources (credit notes, discounts, API
+ * keys, income verifications, payout batches, ...): owner or admin may act
+ * on it, anyone else is forbidden.
+ *
+ * @param resource - Any record with a `userId` column, or null/undefined.
+ * @param actor - Object with the acting user's `id` and optional
+ *   `role`/`email` for the admin check.
+ */
+export function isOwnerOrAdmin(
+  resource: { userId: string } | null | undefined,
+  actor: { id: string; role?: string | null; email?: string | null },
+): boolean {
+  return isAdmin(actor) || isResourceOwner(resource, actor.id);
+}
+
 export interface AuditLogAccessContext {
   userId: string;
   userEmail: string;

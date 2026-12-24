@@ -24,7 +24,7 @@ import { getActiveDelegatedSigner } from "@/lib/delegated-signer";
 import {
   assertWithinWithdrawalLimits,
   getDailyWithdrawalTotal,
-  withdrawalLimitsFromEnv,
+  withdrawalLimitsForTier,
   WithdrawalLimitError,
 } from "@/lib/withdrawal-limits";
 import {
@@ -421,7 +421,7 @@ export async function POST(request: NextRequest) {
       assertWithinWithdrawalLimits({
         amountUsdc: Number(ledgerAmount.toString()),
         dailyUsedUsdc,
-        limits: withdrawalLimitsFromEnv(),
+        limits: withdrawalLimitsForTier(user.kycApplication?.level),
       });
     } catch (error) {
       if (error instanceof WithdrawalLimitError) {

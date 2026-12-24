@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { isResourceOwner } from '@/lib/authorization'
 
 // GET /api/invoice-collaborators/[id]/permissions
 // Resolves what an InvoiceCollaborator may do given their assigned role.
@@ -56,7 +57,7 @@ export async function GET(
     }
 
     // Only the invoice owner or the collaborator themselves may read this.
-    const isOwner = collaborator.invoice.userId === user.id
+    const isOwner = isResourceOwner(collaborator.invoice, user.id)
     const isCollaborator = collaborator.subContractorId === user.id
     if (!isOwner && !isCollaborator) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { logger } from '@/lib/logger'
 import { ITEM_STATUS, isAdmin, resolvePayoutBatchActor } from '../../_lib/payout-batches'
+import { isResourceOwner } from '@/lib/authorization'
 
 // GET /api/payout-batches/[id]/reconciliation
 //
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
         failedCount: true,
       },
     })
-    if (!batch || (batch.userId !== actor.id && !isAdmin(actor))) {
+    if (!batch || (!isResourceOwner(batch, actor.id) && !isAdmin(actor))) {
       return NextResponse.json({ error: 'Payout batch not found' }, { status: 404 })
     }
 

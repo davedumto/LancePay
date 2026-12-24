@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { generateToken, hashToken } from '@/lib/crypto'
 import { AppError, withApiErrors } from '@/lib/app-error'
+import { isResourceOwner } from '@/lib/authorization'
 
 // Grace period: 24 hours (in milliseconds)
 const GRACE_PERIOD_MS = 24 * 60 * 60 * 1000
@@ -38,7 +39,7 @@ export const POST = withApiErrors(async (
   }
 
   // Check ownership - only the key's owner can rotate it
-  if (oldApiKey.userId !== user.id) {
+  if (!isResourceOwner(oldApiKey, user.id)) {
     throw AppError.forbidden('Forbidden: you do not own this API key')
   }
 

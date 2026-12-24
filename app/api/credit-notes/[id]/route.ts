@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { isResourceOwner } from '@/lib/authorization'
 
 // GET /api/credit-notes/[id] — fetch a single credit note owned by the
 // authenticated user, including its remaining unapplied balance.
@@ -49,7 +50,7 @@ export async function GET(
     if (!creditNote) {
       return NextResponse.json({ error: 'Credit note not found' }, { status: 404 })
     }
-    if (creditNote.userId !== user.id) {
+    if (!isResourceOwner(creditNote, user.id)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

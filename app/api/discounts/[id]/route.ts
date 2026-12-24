@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
+import { isResourceOwner } from '@/lib/authorization'
 
 async function getAuthenticatedUser(request: NextRequest) {
   const authToken = request.headers.get('authorization')?.replace('Bearer ', '')
@@ -26,7 +27,7 @@ export async function GET(
     if (!discount) {
       return NextResponse.json({ error: 'Discount not found' }, { status: 404 })
     }
-    if (discount.userId !== user.id) {
+    if (!isResourceOwner(discount, user.id)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -57,7 +58,7 @@ export async function DELETE(
     if (!discount) {
       return NextResponse.json({ error: 'Discount not found' }, { status: 404 })
     }
-    if (discount.userId !== user.id) {
+    if (!isResourceOwner(discount, user.id)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     if (!discount.active) {
