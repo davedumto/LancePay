@@ -185,3 +185,75 @@ export async function verifyApiKey(
     return null
   }
 }
+
+/**
+ * Stable machine-readable rejection reasons for API key verification
+ * (#2237). `verifyApiKey` above returns `null` for every failure mode so
+ * existing callers' `if (!result) return 401` checks keep working
+ * unchanged; this sibling function exposes WHY a key was rejected, for
+ * callers that want to tell an expired key apart from an invalid/revoked
+ * one (e.g. to return a distinct error code to the API consumer instead of
+ * a generic 401).
+ */
+export const API_KEY_REJECTION_CODES = {
+  NOT_FOUND: 'API_KEY_NOT_FOUND',
+  INACTIVE: 'API_KEY_INACTIVE',
+  EXPIRED: 'API_KEY_EXPIRED',
+  ERROR: 'API_KEY_VERIFICATION_ERROR',
+} as const
+
+export type ApiKeyRejectionCode =
+  (typeof API_KEY_REJECTION_CODES)[keyof typeof API_KEY_REJECTION_CODES]
+
+export type VerifyApiKeyResult =
+  | { ok: true; userId: string; apiKey: VerifiedApiKey }
+  | { ok: false; code: ApiKeyRejectionCode }
+
+/**
+ * Same verification/expiry/lastUsedAt-throttling logic as `verifyApiKey`,
+ * but returns a stable rejection code instead of collapsing every failure
+ * mode to `null`.
+ */
+export async function verifyApiKeyWithReason(
+  rawApiKey: string | null | undefined
+): Promise<VerifyApiKeyResult> {
+  if (!rawApiKey) return { ok: false, code: API_KEY_REJECTION_CODES.NOT_FOUND }
+
+  try {
+    const hashedKey = hashToken(rawApiKey)
+
+    const apiKey = await prisma.apiKey.findUnique({
+      where: { hashedKey },
+      select: verifiedApiKeySelect,
+    })
+
+    if (!apiKey) return { ok: false, code: API_KEY_REJECTION_CODES.NOT_FOUND }
+
+    if (!apiKey.isActive) {
+      return { ok: false, code: API_KEY_REJECTION_CODES.INACTIVE }
+    }
+
+    const now = new Date()
+    if (apiKey.deactivatesAt && apiKey.deactivatesAt <= now) {
+      return { ok: false, code: API_KEY_REJECTION_CODES.EXPIRED }
+    }
+
+    const lastUsedStale =
+      !apiKey.lastUsedAt ||
+      now.getTime() - apiKey.lastUsedAt.getTime() >= API_KEY_LAST_USED_WRITE_INTERVAL_MS
+    if (lastUsedStale) {
+      await prisma.apiKey
+        .update({
+          where: { id: apiKey.id },
+          data: { lastUsedAt: now },
+        })
+        .catch(() => {
+          // Silently fail on lastUsedAt update - don't block request on this
+        })
+    }
+
+    return { ok: true, userId: apiKey.userId, apiKey }
+  } catch {
+    return { ok: false, code: API_KEY_REJECTION_CODES.ERROR }
+  }
+}

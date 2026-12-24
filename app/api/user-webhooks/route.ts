@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { verifyAuthToken } from "@/lib/auth";
 import { logger } from "@/lib/logger";
+import { assertPublicUrl, SsrfBlockedError } from "@/lib/ssrf-guard";
 import crypto from "crypto";
 import { z } from "zod";
 
@@ -104,6 +105,15 @@ export async function POST(request: NextRequest) {
     }
 
     const { targetUrl, description, subscribedEvents, isActive } = parsed.data;
+
+    try {
+      await assertPublicUrl(targetUrl);
+    } catch (error) {
+      if (error instanceof SsrfBlockedError) {
+        return NextResponse.json({ error: error.message }, { status: 400 });
+      }
+      throw error;
+    }
 
     // Generate secure signing secret
     const signingSecret = `whsec_${crypto.randomBytes(32).toString("hex")}`;

@@ -35,3 +35,18 @@ export function signaturesMatch(expected: string, provided: string): boolean {
   if (expectedBuf.length !== providedBuf.length) return false
   return timingSafeEqual(expectedBuf, providedBuf)
 }
+
+/**
+ * Derive a distinct secret for signing SIMULATED webhook deliveries, so the
+ * webhook simulator never signs with - or exposes an oracle for - the real
+ * production signingSecret. Deterministic per real secret (so repeated
+ * simulator triggers produce consistent test-mode signatures a developer
+ * could optionally verify against), but cryptographically unrelated to it:
+ * recovering the real secret from the derived one is infeasible without
+ * reversing HMAC-SHA256.
+ */
+export function deriveSimulatedSigningSecret(realSigningSecret: string): string {
+  return createHmac('sha256', realSigningSecret)
+    .update('lancepay:webhook-simulator:test-secret')
+    .digest('hex')
+}

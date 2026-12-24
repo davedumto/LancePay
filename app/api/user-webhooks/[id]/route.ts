@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { verifyAuthToken } from "@/lib/auth";
 import { logger } from "@/lib/logger";
+import { assertPublicUrl, SsrfBlockedError } from "@/lib/ssrf-guard";
 
 /**
  * PATCH /api/user-webhooks/[id]
@@ -96,6 +97,14 @@ export async function PATCH(
           { error: "targetUrl cannot exceed 512 characters" },
           { status: 400 },
         );
+      }
+      try {
+        await assertPublicUrl(body.targetUrl.trim());
+      } catch (error) {
+        if (error instanceof SsrfBlockedError) {
+          return NextResponse.json({ error: error.message }, { status: 400 });
+        }
+        throw error;
       }
       dataToUpdate.targetUrl = body.targetUrl.trim();
     }
