@@ -2,9 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyAuthToken } from '@/lib/auth'
 import { logger } from '@/lib/logger'
-
-const SUPPORTED_CURRENCIES = ['USDC', 'NGN'] as const
-const TOLERANCE = 0.01
+import { SUPPORTED_TRIAL_BALANCE_CURRENCIES, type TrialBalanceCurrency } from '@/lib/trial-balance'
+import { getTrialBalance } from '@/lib/trial-balance-snapshot'
 
 export async function GET(request: NextRequest) {
   try {
@@ -19,7 +18,7 @@ export async function GET(request: NextRequest) {
 
     const params = new URL(request.url).searchParams
     const reportingCurrency = (params.get('reportingCurrency') || 'USDC').toUpperCase()
-    if (!SUPPORTED_CURRENCIES.includes(reportingCurrency as (typeof SUPPORTED_CURRENCIES)[number])) {
+    if (!SUPPORTED_TRIAL_BALANCE_CURRENCIES.includes(reportingCurrency as TrialBalanceCurrency)) {
       return NextResponse.json({ error: 'reportingCurrency must be USDC or NGN' }, { status: 400 })
     }
 
@@ -28,60 +27,25 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'asOf must be a valid date' }, { status: 400 })
     }
 
-    const entries = await prisma.journalEntry.findMany({
-      where: { userId: user.id, currency: { in: [...SUPPORTED_CURRENCIES] }, date: { lte: asOf } },
-      select: { debitAccount: true, creditAccount: true, amount: true, currency: true },
+    const forceRecompute = params.get('recompute') === 'true'
+
+    const computed = await getTrialBalance(user.id, reportingCurrency as TrialBalanceCurrency, asOf, {
+      forceRecompute,
     })
-
-    const foreignCurrency = reportingCurrency === 'USDC' ? 'NGN' : 'USDC'
-    const needsRate = entries.some((entry) => entry.currency === foreignCurrency)
-    let snapshot = null
-    let rate = 1
-    let inverted = false
-
-    if (needsRate) {
-      snapshot = await prisma.fxRateSnapshot.findFirst({
-        where: { fromCurrency: foreignCurrency, toCurrency: reportingCurrency, capturedAt: { lte: asOf } },
-        orderBy: { capturedAt: 'desc' },
-      })
-      if (!snapshot) {
-        snapshot = await prisma.fxRateSnapshot.findFirst({
-          where: { fromCurrency: reportingCurrency, toCurrency: foreignCurrency, capturedAt: { lte: asOf } },
-          orderBy: { capturedAt: 'desc' },
-        })
-        inverted = Boolean(snapshot)
-      }
-      if (!snapshot || Number(snapshot.rate) <= 0) {
-        return NextResponse.json({ error: `No exchange rate available as of ${asOf.toISOString()}` }, { status: 422 })
-      }
-      rate = inverted ? 1 / Number(snapshot.rate) : Number(snapshot.rate)
+    if (!computed.ok) {
+      return NextResponse.json({ error: computed.error }, { status: 422 })
     }
 
-    const accounts: Record<string, { debits: number; credits: number }> = {}
-    for (const entry of entries) {
-      const amount = Number(entry.amount) * (entry.currency === reportingCurrency ? 1 : rate)
-      accounts[entry.debitAccount] ||= { debits: 0, credits: 0 }
-      accounts[entry.creditAccount] ||= { debits: 0, credits: 0 }
-      accounts[entry.debitAccount].debits += amount
-      accounts[entry.creditAccount].credits += amount
-    }
-
-    const lines = Object.entries(accounts).map(([account, totals]) => {
-      const balance = totals.debits - totals.credits
-      return { account, ...totals, balance, discrepancy: Math.abs(balance) >= TOLERANCE }
-    })
-    const totalDebits = lines.reduce((sum, line) => sum + line.debits, 0)
-    const totalCredits = lines.reduce((sum, line) => sum + line.credits, 0)
-
+    const { result } = computed
     return NextResponse.json({
-      asOf: asOf.toISOString(),
-      reportingCurrency,
-      rateSource: snapshot ? { source: snapshot.source, capturedAt: snapshot.capturedAt, inverted } : null,
-      lines,
-      discrepancies: lines.filter((line) => line.discrepancy).map((line) => line.account),
-      totalDebits,
-      totalCredits,
-      balanced: Math.abs(totalDebits - totalCredits) < TOLERANCE,
+      asOf: result.asOf.toISOString(),
+      reportingCurrency: result.reportingCurrency,
+      rateSource: result.rateSource,
+      lines: result.lines,
+      discrepancies: result.discrepancies,
+      totalDebits: result.totalDebits,
+      totalCredits: result.totalCredits,
+      balanced: result.balanced,
     })
   } catch (error) {
     logger.error({ err: error }, 'GET /api/ledger/multi-currency-trial-balance error')

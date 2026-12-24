@@ -133,10 +133,12 @@ model User {
   emergencyRecoveryRequestApprovals EmergencyRecoveryRequestApproval[]
   ledgerDriftFindings               LedgerDriftFinding[]
   driftCorrectionProposals          LedgerDriftCorrectionProposal[]    @relation("DriftCorrectionProposer")
+  driftCorrectionReviews            LedgerDriftCorrectionProposal[]    @relation("DriftCorrectionReviewer")
   bankStatementLines                BankStatementLine[]
   manualPaymentsReconciled          ManualPayment[]                    @relation("ManualPaymentReconciler")
   invoiceFxLocks                    InvoiceFxLock[]
   pushSubscriptions                 PushSubscription[]
+  trialBalanceSnapshots             TrialBalanceSnapshot[]
 }
 
 model KycApplication {
@@ -285,12 +287,20 @@ model LedgerDriftCorrectionProposal {
   status         String    @default("pending") @db.VarChar(20)
   createdAt      DateTime  @default(now())
   reviewedAt     DateTime?
+  // Second-admin approval. reviewedById is nullable (not yet reviewed);
+  // beforeBalance/afterBalance are nullable because they are only known
+  // once a reviewer actually applies the correction, not at proposal time.
+  reviewedById   String?
+  beforeBalance  Decimal?  @db.Decimal(18, 7)
+  afterBalance   Decimal?  @db.Decimal(18, 7)
 
   driftFinding LedgerDriftFinding @relation(fields: [driftFindingId], references: [id], onDelete: Restrict)
   proposedBy   User               @relation("DriftCorrectionProposer", fields: [proposedById], references: [id], onDelete: Restrict)
+  reviewedBy   User?              @relation("DriftCorrectionReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
 
   @@index([driftFindingId, status])
   @@index([proposedById])
+  @@index([reviewedById])
   @@index([status, createdAt])
 }
 
@@ -1738,6 +1748,31 @@ model FxRateSnapshot {
   @@index([capturedAt])
 }
 
+/// Daily point-in-time snapshot of a user's multi-currency trial balance, so
+/// a historical date can be served without recomputing from JournalEntry
+/// rows and re-resolving a (possibly now-superseded) FX rate every time.
+/// `asOfDate` is truncated to a UTC day; (userId, reportingCurrency,
+/// asOfDate) is unique per day. `lines`/`rateSource` mirror the route's
+/// live response shape exactly, so serving from a snapshot vs. computing
+/// live produces an identical payload.
+model TrialBalanceSnapshot {
+  id                String   @id @default(uuid())
+  userId            String
+  reportingCurrency String   @db.VarChar(8)
+  asOfDate          DateTime @db.Date
+  rateSource        Json?
+  lines             Json
+  totalDebits       Decimal  @db.Decimal(18, 6)
+  totalCredits      Decimal  @db.Decimal(18, 6)
+  balanced          Boolean
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, reportingCurrency, asOfDate])
+  @@index([asOfDate])
+}
+
 /// An exchange rate frozen against an invoice. The rate itself lives on the
 /// referenced FxRateSnapshot (inverted when the snapshot quotes the opposite
 /// direction); sourceAmount/lockedAmount record what the rate produced, since
@@ -2424,6 +2459,58 @@ model SdkBundle {
 }
 
 
+model UserWithdrawalBalance {
+  userId        String   @id
+  availableUsdc Decimal  @db.Decimal(18, 7)
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model WithdrawalLedgerAudit {
+  id              String   @id @default(uuid())
+  userId          String
+  ledgerAvailable Decimal  @db.Decimal(18, 7)
+  onChainUsdc     Decimal  @db.Decimal(18, 7)
+  drift           Decimal  @db.Decimal(18, 7)
+  createdAt       DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+/// A scheduled, aggregate comparison of the sum of every user's
+/// UserWithdrawalBalance.availableUsdc (the ledger's expected treasury
+/// liability) against the treasury wallet's actual on-chain USDC balance.
+/// Distinct from WithdrawalLedgerAudit (per-user, drift reconciled inline at
+/// withdrawal time) and LedgerDriftFinding (per-wallet, transaction-derived):
+/// this is the only check comparing the aggregate ledger to the treasury
+/// wallet itself.
+model TreasuryReconciliation {
+  id                String   @id @default(uuid())
+  expectedLiability Decimal  @db.Decimal(18, 7)
+  onChainBalance    Decimal  @db.Decimal(18, 7)
+  driftAmount       Decimal  @db.Decimal(18, 7)
+  threshold         Decimal  @db.Decimal(18, 7)
+  alerted           Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    String
+  endpoint  String   @unique @db.VarChar(1024)
+  p256dh    String   @db.VarChar(255)
+  auth      String   @db.VarChar(255)
+  userAgent String?  @db.VarChar(500)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
@@ -2434,6 +2521,8 @@ model SystemConfig {
   updatedBy String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
 /// Durable idempotency claim for money-moving POST handlers
 /// (see lib/idempotency.ts). One row per (userId, scope, key); the unique
 /// constraint is what makes concurrent claims safe across instances.

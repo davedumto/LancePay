@@ -41,6 +41,14 @@
         {
             "path": "/api/cron/compact-fx-rate-snapshots",
             "schedule": "0 5 * * *"
+        },
+        {
+            "path": "/api/cron/snapshot-trial-balances",
+            "schedule": "30 1 * * *"
+        },
+        {
+            "path": "/api/cron/reconcile-treasury",
+            "schedule": "*/15 * * * *"
         }
     ]
 }
