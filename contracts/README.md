@@ -20,7 +20,7 @@ This directory is a Cargo workspace with one deployable contract per crate. Each
 
 | Crate | Contract | Exported functions | WASM artifact |
 |---|---|---|---|
-| `milestone-escrow` | `MilestoneEscrow` | `init`, `fund_milestone`, `release_funds`, `status`, `get_amount` | `milestone_escrow.wasm` |
+| `milestone-escrow` | `MilestoneEscrow` | `init`, `fund_milestone`, `release_funds`, `refund_funds`, `status`, `get_amount` | `milestone_escrow.wasm` |
 | `sep10-authenticator` | `Sep10Authenticator` | `request_challenge`, `verify_challenge` | `sep10_authenticator.wasm` |
 | `dispute-resolution` | `DisputeResolutionCourt` | `initiate_dispute`, `submit_evidence`, `adjudicate` | `dispute_resolution.wasm` |
 | `gasless-handler` | `GaslessHandler` | `sponsor_transaction` | `gasless_handler.wasm` |
@@ -40,7 +40,8 @@ This directory is a Cargo workspace with one deployable contract per crate. Each
 | `init` | `client: Address, freelancer: Address, arbiter: Address, token: Address` | One-time contract initialization. Requires `client` signature and sets status to `Pending`. Guards against duplicate invocation. |
 | `fund_milestone` | `from: Address, amount: i128` | Deposits tokens from `client` into escrow. Accumulates balance and transitions state to `Funded`. Rejects zero, negative, or unauthorized deposits. |
 | `release_funds` | `caller: Address` | Releases escrowed balance to `freelancer`. Only executable by `client` or `arbiter` when in `Funded` state. Sets status to `Completed`. |
-| `status` | None | Returns current milestone status: `Pending (0)`, `Funded (1)`, or `Completed (2)`. |
+| `refund_funds` | `caller: Address` | Refunds escrowed balance back to `client`. Only executable by `arbiter` when in `Funded` state. Sets status to `Refunded`. |
+| `status` | None | Returns current milestone status: `Pending (0)`, `Funded (1)`, `Completed (2)`, or `Refunded (3)`. |
 | `get_amount` | None | Returns currently funded token amount locked in the contract. |
 
 ### Milestone State Transitions
@@ -55,10 +56,8 @@ This directory is a Cargo workspace with one deployable contract per crate. Each
             │ fund_milestone(client, amount > 0)
             ▼
        [ Funded ]   (amount > 0)
-            │
-            │ release_funds(client or arbiter)
-            ▼
-      [ Completed ] (amount = 0, terminal state)
+         ├── release_funds(client or arbiter) ──▶ [ Completed ] (amount = 0, terminal)
+         └── refund_funds(arbiter)            ──▶ [ Refunded ]  (amount = 0, terminal)
 ```
 
 ---
@@ -200,23 +199,16 @@ The application interacts with deployed contracts via environment variables conf
 ### 6.1 Admin Key & Governance Ownership
 The platform admin identity is held by a multi-signature governance account (`crates/multisig-governance`). Individual clients or freelancers cannot invoke administrative upgrades or contract modifications.
 
-### 6.2 Contract Upgrade Procedure
-Soroban Protocol 20+ contracts upgrade executable bytecode in-place using WASM hash replacement:
-1. Build and verify the upgraded WASM artifact.
-2. Upload and record the new bytecode hash:
+### 6.2 Contract Upgrade & Migration Strategy
+`MilestoneEscrow` instances are **immutable once deployed** (no in-place `upgrade` or `pause` entrypoint). New versions roll out using a **deploy-new-and-drain** workflow under multi-sig governance:
+1. Build, run invariant/fuzz tests with fixed `ESCROW_FUZZ_SEED`, and verify WASM exports (`node scripts/check-wasm-exports.mjs`).
+2. Upload and record the new pinned bytecode hash:
    ```bash
    stellar contract install --wasm <NEW_WASM> --source <admin-identity> --network <network>
    ```
-3. Execute the contract upgrade function signed by the governance multi-sig:
-   ```bash
-   stellar contract invoke \
-     --id <CONTRACT_ID> \
-     --source <multisig-admin> \
-     -- \
-     upgrade \
-     --new_wasm_hash <NEW_WASM_HASH>
-   ```
-4. Verify protocol compatibility and run regression smoke checks against the upgraded instance.
+3. Deploy the new contract instance and cut over `ESCROW_CONTRACT_ID` / `NEXT_PUBLIC_ESCROW_CONTRACT_ID` for new escrows while draining existing instances to `Completed` or `Refunded`.
+
+For the full upgradeability posture, admin boundaries, emergency pause behavior, and step-by-step migration runbook, see [`docs/MILESTONE_ESCROW_UPGRADE_STRATEGY.md`](../docs/MILESTONE_ESCROW_UPGRADE_STRATEGY.md).
 
 ### 6.3 State Archival & TTL Extension
 Soroban instances expire if their Time-To-Live (TTL) is not maintained.

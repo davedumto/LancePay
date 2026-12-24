@@ -308,6 +308,7 @@ Revisit if we move routes to the Edge runtime or see latency from TCP connection
 // lib/db.ts
 import { PrismaClient } from '@prisma/client'
 
+
 const globalForPrisma = global as unknown as { prisma: PrismaClient }
 
 const datasourceUrl = buildDatabaseUrl(process.env.DATABASE_URL)
@@ -388,37 +389,13 @@ export function AuthButton() {
 ```
 
 
-### Rate limit policies
-
-`lib/rate-limit.ts` enforces per-IP sliding-window policies in middleware.
-429 responses carry `Retry-After`, `X-RateLimit-*` headers and a stable
-`code: "RATE_LIMITED"` body field. Limits are env-configurable (requests per
-minute; invalid or missing values fall back to the defaults):
-
-| Policy | Paths | Default | Env override |
-|--------|-------|---------|--------------|
-| `api-pay` | `/api/pay*` | 60/min | `RATE_LIMIT_PAY_PER_MINUTE` |
-| `api-auth` | `/api/auth*` | 30/min | `RATE_LIMIT_AUTH_PER_MINUTE` |
-| `api-withdrawals` | `/api/withdrawals*` | 20/min | `RATE_LIMIT_WITHDRAWALS_PER_MINUTE` |
-| `api-bank-accounts` | `/api/bank-accounts*` | 30/min | `RATE_LIMIT_BANK_ACCOUNTS_PER_MINUTE` |
-| `api-webhooks` | `POST /api/webhooks/*` | 240/min | `RATE_LIMIT_WEBHOOKS_PER_MINUTE` |
-
-The store is in-process (`globalThis`), so limits are per serverless instance;
-treat them as abuse dampeners, not exact quotas. Route-level limiters
-(`RouteRateLimiter`) share the same store for finer-grained keys such as
-per-user limits inside handlers.
-
-### Upstash Redis Usage
-
-The app does **not** use a Redis client. Rate limiting and short-lived caching
-are handled by in-process stores:
-
 - `lib/rate-limit.ts` — sliding-window counters kept in a global `Map`
   (shared across warm serverless invocations on the same instance). Defines
   middleware policies (`/api/pay`, `/api/auth`) and per-route
   `RouteRateLimiter` instances for 2FA and KYC endpoints.
 - `lib/shared-cache.ts` — generic TTL cache (`SharedCache`) used for
   exchange-rate and other frequently read values.
+
 
 Because the store is per-instance, limits are approximate under horizontal
 scaling — sufficient for abuse prevention, not for strict quotas.

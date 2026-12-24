@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import type { AssetMetadata } from '@/lib/assets';
+import { formatCurrencyAmount } from '@/lib/invoice-currency';
 
 interface AssetListProps {
     assets: {
@@ -66,10 +67,8 @@ export function AssetList({ assets, currency }: AssetListProps) {
                                     'Price unavailable'
                                 ) : (
                                     <>
-                                        {/* Simplified currency formatting */}
                                         {asset.isEstimate && '≈ '}
-                                        {currency === 'USD' ? '$' : currency}
-                                        {asset.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        {formatCurrencyAmount(asset.value, currency)}
                                         {asset.isEstimate && ' (estimate)'}
                                     </>
                                 )}

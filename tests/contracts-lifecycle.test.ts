@@ -87,36 +87,58 @@ describe('Soroban Contracts Lifecycle & Operations', () => {
         Pending = 0,
         Funded = 1,
         Completed = 2,
+        Refunded = 3,
       }
 
-      function transition(current: MilestoneStatus, action: 'fund' | 'release'): MilestoneStatus {
+      function transition(
+        current: MilestoneStatus,
+        action: 'fund' | 'release' | 'refund',
+      ): MilestoneStatus {
         if (action === 'fund') {
           if (current === MilestoneStatus.Completed) {
             throw new Error('Milestone already completed')
           }
+          if (current === MilestoneStatus.Refunded) {
+            throw new Error('Milestone already refunded')
+          }
           return MilestoneStatus.Funded
         }
-        if (action === 'release') {
+        if (action === 'release' || action === 'refund') {
           if (current === MilestoneStatus.Pending) {
             throw new Error('Escrow is still pending funding')
           }
           if (current === MilestoneStatus.Completed) {
             throw new Error('Funds already released')
           }
-          return MilestoneStatus.Completed
+          if (current === MilestoneStatus.Refunded) {
+            throw new Error('Funds already refunded')
+          }
+          return action === 'release'
+            ? MilestoneStatus.Completed
+            : MilestoneStatus.Refunded
         }
         return current
       }
 
-      // Happy path
+      // Happy path: release
       let state = MilestoneStatus.Pending
       state = transition(state, 'fund')
       expect(state).toBe(MilestoneStatus.Funded)
       state = transition(state, 'release')
       expect(state).toBe(MilestoneStatus.Completed)
 
+      // Happy path: refund
+      let refundState = MilestoneStatus.Pending
+      refundState = transition(refundState, 'fund')
+      expect(refundState).toBe(MilestoneStatus.Funded)
+      refundState = transition(refundState, 'refund')
+      expect(refundState).toBe(MilestoneStatus.Refunded)
+
       // Failure modes
       expect(() => transition(MilestoneStatus.Pending, 'release')).toThrow(
+        'Escrow is still pending funding',
+      )
+      expect(() => transition(MilestoneStatus.Pending, 'refund')).toThrow(
         'Escrow is still pending funding',
       )
       expect(() => transition(MilestoneStatus.Completed, 'fund')).toThrow(
@@ -125,6 +147,65 @@ describe('Soroban Contracts Lifecycle & Operations', () => {
       expect(() => transition(MilestoneStatus.Completed, 'release')).toThrow(
         'Funds already released',
       )
+      expect(() => transition(MilestoneStatus.Completed, 'refund')).toThrow(
+        'Funds already released',
+      )
+      expect(() => transition(MilestoneStatus.Refunded, 'fund')).toThrow(
+        'Milestone already refunded',
+      )
+      expect(() => transition(MilestoneStatus.Refunded, 'release')).toThrow(
+        'Funds already refunded',
+      )
+      expect(() => transition(MilestoneStatus.Refunded, 'refund')).toThrow(
+        'Funds already refunded',
+      )
+    })
+
+    it('documents milestone-escrow upgrade, pause, and migration strategy and links it from ARCHITECTURE.md', () => {
+      const strategyPath = path.join(rootDir, 'docs/MILESTONE_ESCROW_UPGRADE_STRATEGY.md')
+      const architecturePath = path.join(rootDir, 'docs/ARCHITECTURE.md')
+
+      expect(fs.existsSync(strategyPath)).toBe(true)
+      const strategy = fs.readFileSync(strategyPath, 'utf8')
+      const architecture = fs.readFileSync(architecturePath, 'utf8')
+
+      // Upgradeability and control boundaries
+      expect(strategy).toMatch(/immutable/i)
+      expect(strategy).toContain('multisig-governance')
+      expect(strategy).toContain('arbiter')
+
+      // Emergency pause posture
+      expect(strategy).toMatch(/Emergency Pause/i)
+      expect(strategy).toMatch(/no on-chain `pause`/i)
+
+      // Migration steps for deployed instances
+      expect(strategy).toMatch(/Migration Steps/i)
+      expect(strategy).toContain('deploy-new-and-drain')
+      expect(strategy).toContain('ESCROW_CONTRACT_ID')
+
+      // Linked from docs/ARCHITECTURE.md
+      expect(architecture).toContain('MILESTONE_ESCROW_UPGRADE_STRATEGY.md')
+    })
+
+    it('includes invariant, fixed-seed fuzz, and per-entrypoint auth tests in milestone-escrow and CI', () => {
+      const escrowSource = fs.readFileSync(
+        path.join(rootDir, 'contracts/crates/milestone-escrow/src/lib.rs'),
+        'utf8',
+      )
+      const ciWorkflow = fs.readFileSync(
+        path.join(rootDir, '.github/workflows/ci.yml'),
+        'utf8',
+      )
+
+      expect(escrowSource).toContain('pub fn refund_funds')
+      expect(escrowSource).toContain('invariant_total_locked_equals_sum_of_milestone_amounts')
+      expect(escrowSource).toContain('fuzz_release_and_refund_sequences_with_fixed_seed')
+      expect(escrowSource).toContain('test_authorization_failures_missing_auth_for_every_entrypoint')
+      expect(escrowSource).toContain(
+        'test_authorization_failures_wrong_roles_and_signers_for_every_entrypoint',
+      )
+      expect(escrowSource).toContain('ESCROW_FUZZ_SEED')
+      expect(ciWorkflow).toContain('ESCROW_FUZZ_SEED')
     })
 
     it('verifies TTL extension constants align with Protocol 20+ policy', () => {

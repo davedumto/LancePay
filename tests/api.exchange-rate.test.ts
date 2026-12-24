@@ -16,6 +16,7 @@ describe('GET /api/exchange-rate', () => {
       rate: 1550,
       lastUpdated: '2026-01-01T00:00:00.000Z',
       fromCache: true,
+      source: 'cache',
       cacheAgeMs: 45_000,
     })
 
@@ -26,6 +27,7 @@ describe('GET /api/exchange-rate', () => {
     expect(body).toMatchObject({
       rate: 1550,
       currency: 'NGN',
+      source: 'cache',
       cacheAgeMs: 45_000,
       cacheAgeSeconds: 45,
     })

@@ -71,6 +71,8 @@ model User {
   savingsGoals                      SavingsGoal[]
   incomeVerifications               IncomeVerification[]
   sanctionsAppeals                  SanctionsAppeal[]
+  sanctionsAppealsAssigned          SanctionsAppeal[]                  @relation("SanctionsAppealAssignee")
+  sanctionsAppealsDecided           SanctionsAppeal[]                  @relation("SanctionsAppealDecider")
   watchlistRemovals                 SecurityWatchlistRemovalAudit[]
   payoutBatches                     PayoutBatch[]
   manualPayments                    ManualPayment[]                    @relation("ManualPaymentVerifier")
@@ -156,10 +158,32 @@ model KycApplication {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  versions KycApplicationVersion[]
 
   @@index([status])
   @@index([createdAt])
+}
+
+/**
+ * One row per (re)submission of a KycApplication — a point-in-time snapshot
+ * of the fields that were submitted, plus the resulting status, so a
+ * reviewer can see what changed between attempts and resubmissions can be
+ * capped per period (see lib/kyc-resubmission.ts).
+ */
+model KycApplicationVersion {
+  id            String   @id @default(uuid())
+  applicationId String
+  userId        String
+  versionNumber Int
+  snapshot      Json
+  submittedAt   DateTime @default(now())
+
+  application KycApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([applicationId, versionNumber])
+  @@index([applicationId])
+  @@index([userId, submittedAt])
 }
 
 model KycDocument {
@@ -176,6 +200,9 @@ model KycDocument {
   ocrReviewedAt DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+  legalHold       Boolean   @default(false)
+  deletedAt       DateTime?
+  deletionReason  String?   @db.VarChar(100)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -183,6 +210,8 @@ model KycDocument {
   @@index([status])
   @@index([documentType])
   @@index([ocrConfidence, ocrReviewedAt])
+  @@index([deletedAt])
+  @@index([legalHold])
 }
 
 model SourceOfFundsDeclaration {
@@ -338,15 +367,17 @@ model Contact {
 }
 
 model VirtualAccount {
-  id            String   @id @default(uuid())
-  userId        String   @unique
-  bankName      String   @db.VarChar(100)
-  accountNumber String   @unique @db.VarChar(20)
-  accountName   String   @db.VarChar(255)
-  provider      String   @db.VarChar(50)
-  providerRef   String?  @db.VarChar(255)
-  status        String   @default("active") @db.VarChar(20)
-  createdAt     DateTime @default(now())
+  id             String    @id @default(uuid())
+  userId         String    @unique
+  bankName       String    @db.VarChar(100)
+  accountNumber  String    @unique @db.VarChar(20)
+  accountName    String    @db.VarChar(255)
+  provider       String    @db.VarChar(50)
+  providerRef    String?   @db.VarChar(255)
+  status         String    @default("active") @db.VarChar(20)
+  closedAt       DateTime?
+  closureReason  String?   @db.VarChar(100)
+  createdAt      DateTime  @default(now())
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   transactions Transaction[] @relation("VirtualAccountDeposits")
@@ -355,6 +386,22 @@ model VirtualAccount {
   @@index([accountNumber])
   @@index([provider])
   @@index([status])
+}
+
+/**
+ * Permanent record of every virtual-account number that has ever been
+ * closed or rotated away from, so a number can never be reassigned to a
+ * new account — even after the VirtualAccount row that used it changes to
+ * a different number, or the user's account is eventually anonymized.
+ */
+model RetiredVirtualAccountNumber {
+  id            String   @id @default(uuid())
+  accountNumber String   @unique @db.VarChar(20)
+  userId        String
+  reason        String?  @db.VarChar(100)
+  retiredAt     DateTime @default(now())
+
+  @@index([userId])
 }
 
 model Invoice {
@@ -511,11 +558,13 @@ model Transaction {
   reconciliationReason      String?   @db.VarChar(30)
   reconciliationAttemptedAt DateTime?
   signingKeyId              String?   @db.VarChar(50)
+  matchedBankStatementLineId String? @unique
 
-  user           User            @relation(fields: [userId], references: [id])
-  invoice        Invoice?        @relation(fields: [invoiceId], references: [id])
-  bankAccount    BankAccount?    @relation("WithdrawalBank", fields: [bankAccountId], references: [id])
-  virtualAccount VirtualAccount? @relation("VirtualAccountDeposits", fields: [virtualAccountId], references: [id])
+  user                User                @relation(fields: [userId], references: [id])
+  invoice             Invoice?            @relation(fields: [invoiceId], references: [id])
+  bankAccount         BankAccount?        @relation("WithdrawalBank", fields: [bankAccountId], references: [id])
+  virtualAccount      VirtualAccount?     @relation("VirtualAccountDeposits", fields: [virtualAccountId], references: [id])
+  matchedBankStatementLine BankStatementLine? @relation("TransactionMatch", fields: [matchedBankStatementLineId], references: [id])
 
   @@index([status])
   @@index([type])
@@ -1080,8 +1129,9 @@ model BankStatementLine {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  manualPayment ManualPayment?
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  manualPayment     ManualPayment?
+  matchedTransaction Transaction? @relation("TransactionMatch")
 
   @@index([userId, transactionDate])
 }
@@ -1503,20 +1553,28 @@ model SanctionsScreening {
 }
 
 model SanctionsAppeal {
-  id          String    @id @default(uuid())
-  screeningId String
-  userId      String
-  reason      String    @db.Text
-  status      String    @default("pending") @db.VarChar(20)
-  createdAt   DateTime  @default(now())
-  resolvedAt  DateTime?
+  id             String    @id @default(uuid())
+  screeningId    String
+  userId         String
+  reason         String    @db.Text
+  status         String    @default("pending") @db.VarChar(20)
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+  assigneeId     String?
+  decisionReason String?   @db.Text
+  decidedById    String?
+  decidedAt      DateTime?
 
   screening SanctionsScreening @relation(fields: [screeningId], references: [id], onDelete: Cascade)
   user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignee  User?              @relation("SanctionsAppealAssignee", fields: [assigneeId], references: [id])
+  decidedBy User?              @relation("SanctionsAppealDecider", fields: [decidedById], references: [id])
 
   @@index([screeningId])
   @@index([userId])
   @@index([status])
+  @@index([assigneeId])
+  @@index([createdAt])
 }
 
 model ClientNote {
@@ -1804,6 +1862,10 @@ model BalanceThresholdAlert {
   direction       String    @db.VarChar(10) // "below" | "above"
   threshold       Decimal   @db.Decimal(18, 2)
   enabled         Boolean   @default(true)
+  /// True when ready to fire on the next crossing; false from the moment it
+  /// fires until the balance recovers past the hysteresis margin (see
+  /// lib/balance-threshold-hysteresis.ts).
+  armed           Boolean   @default(true)
   lastTriggeredAt DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -2362,39 +2424,6 @@ model SdkBundle {
 }
 
 
-model UserWithdrawalBalance {
-  userId        String   @id
-  availableUsdc Decimal  @db.Decimal(18, 7)
-  updatedAt     DateTime @updatedAt
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
-
-model WithdrawalLedgerAudit {
-  id              String   @id @default(uuid())
-  userId          String
-  ledgerAvailable Decimal  @db.Decimal(18, 7)
-  onChainUsdc     Decimal  @db.Decimal(18, 7)
-  drift           Decimal  @db.Decimal(18, 7)
-  createdAt       DateTime @default(now())
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@index([createdAt])
-}
-
-model PushSubscription {
-  id        String   @id @default(uuid())
-  userId    String
-  endpoint  String   @unique @db.VarChar(1024)
-  p256dh    String   @db.VarChar(255)
-  auth      String   @db.VarChar(255)
-  userAgent String?  @db.VarChar(500)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }

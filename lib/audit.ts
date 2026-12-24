@@ -2,8 +2,8 @@ import crypto, { createHmac } from "crypto";
 import { prisma } from "@/lib/db";
 import { resolveClientIp } from "@/lib/client-ip";
 
-const AUDIT_SECRET =
-  process.env.AUDIT_SECRET || "default-audit-secret-change-in-production";
+export const AUDIT_SIGNING_SECRET =
+  process.env.AUDIT_SIGNING_SECRET || "default-audit-secret-change-in-production";
 
 interface AuditMetadata {
   ip?: string;
@@ -52,8 +52,7 @@ export function generateSignature(
   timestamp: string,
   metadata: AuditMetadata | null,
 ): string {
-  const payload = `${invoiceId}:${eventType}:${timestamp}:${stableStringify(metadata || {})}`;
-  return createHmac("sha256", AUDIT_SECRET).update(payload).digest("hex");
+
 }
 
 /**
