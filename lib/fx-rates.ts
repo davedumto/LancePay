@@ -90,6 +90,12 @@ export function serializeFxRate(resolved: Pick<ResolvedFxRate, 'snapshot' | 'inv
   return {
     rate: effectiveRate(resolved).toDecimalPlaces(RATE_DECIMAL_PLACES).toString(),
     inverted: resolved.inverted,
+    // Where this rate came from: the upstream provider that captured the
+    // snapshot (e.g. "exchangerate-api"), or "same-currency" when no
+    // conversion was needed at all. Mirrors the `source` field on
+    // lib/exchange-rate.ts's live quotes, so every FX quote in the API
+    // surfaces where its rate value came from.
+    source: snapshot ? snapshot.source : 'same-currency',
     snapshot: snapshot
       ? {
           id: snapshot.id,

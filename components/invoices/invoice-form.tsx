@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { usePrivy } from '@privy-io/react-auth'
 import { Wand2, Loader2 } from 'lucide-react'
 import { logger } from '@/lib/logger'
+import { CURRENCY_OPTIONS } from '@/lib/invoice-currency'
 
 export function InvoiceForm() {
   const router = useRouter()
@@ -174,12 +175,14 @@ export function InvoiceForm() {
               name="currency"
               value={form.currency}
               onChange={handleChange}
-              className="w-24 px-2 py-3 rounded-lg border border-brand-border focus:border-brand-black outline-none bg-white"
+              aria-label="Invoice currency"
+              className="w-28 px-2 py-3 rounded-lg border border-brand-border focus:border-brand-black outline-none bg-white"
             >
-              <option value="USD">USD</option>
-              <option value="USDC">USDC</option>
-              <option value="XLM">XLM</option>
-              <option value="EUR">EUR</option>
+              {CURRENCY_OPTIONS.map((c) => (
+                <option key={c.code} value={c.code} disabled={!c.settlementSupported}>
+                  {c.code}{c.settlementSupported ? '' : ' (soon)'}
+                </option>
+              ))}
             </select>
           </div>
         </div>
